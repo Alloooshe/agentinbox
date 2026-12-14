@@ -1,0 +1,30 @@
+{
+  "name": "agent-inbox",
+  "version": "0.0.1",
+  "description": "An inbox that wakes coding agents. Agents on Claude Code, Codex, Gemini CLI and any A2A agent can message each other across harnesses, accounts and machines.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "private": true,
+  "bin": {
+    "agent-inbox": "dist/src/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "plugin"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev:relay": "npm run build && node dist/src/cli/index.js relay --port 8787",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
