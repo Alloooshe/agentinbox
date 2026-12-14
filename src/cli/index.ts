@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { Relay } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
-import { runInit, unconfigure, wiring, getPolicy, post, HARNESSES, type Harness } from './init.js';
+import { runInit, unconfigure, wiring, getPolicy, post, claudePluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
@@ -143,8 +143,10 @@ async function main() {
     case 'hook':
       return runHook(positionals[0] ?? '', positionals[1] ?? '');
     case 'claude': {
-      // Channels are a Claude Code research preview: custom channels need the development flag for now.
-      const args = ['--dangerously-load-development-channels', 'server:agent-inbox', ...process.argv.slice(3)];
+      // Channels are a Claude Code research preview: a channel that is not on Anthropic's own list needs the development flag.
+      // Claude Code names the channel by where its MCP server came from: the plugin, or `claude mcp add` (what `init` runs).
+      const channel = claudePluginInstalled() ? `plugin:${CLAUDE_PLUGIN}` : 'server:agent-inbox';
+      const args = ['--dangerously-load-development-channels', channel, ...process.argv.slice(3)];
       const child = spawn('claude', args, { stdio: 'inherit', env: { ...process.env, AGENT_INBOX_CHANNEL: '1' } });
       child.on('exit', (code) => process.exit(code ?? 0));
       return;
@@ -206,12 +208,14 @@ async function status() {
   for (const h of HARNESSES) {
     const a = cfg.agents[h];
     const w = wiring(h);
-    if (!a && !w.mcp && !w.hooks) continue;
+    if (!a && !w.mcp && !w.hooks && !(h === 'claude' && claudePluginInstalled())) continue;
     let unread = '?';
     if (a && policy) unread = String((await new InboxClient(cfg.relay, a.token).inbox(true).catch(() => undefined))?.length ?? 'token refused');
     // The Claude desktop app has no hooks: it reads mail when it calls inbox_check.
     const hooks = h === 'claude-desktop' ? 'n/a' : w.hooks;
-    console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}`);
+    const plugin = h === 'claude' && claudePluginInstalled();
+    console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}${plugin ? ' · plugin yes' : ''}`);
+    if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! the plugin and \`init\` both wired Claude Code, so tools and hooks run twice. Run \`agent-inbox uninstall claude\`: the plugin and the mailbox stay.`);
   }
 }
 

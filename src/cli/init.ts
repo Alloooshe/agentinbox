@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
+import { NPX_SPEC } from '../core/pkg.js';
 
 export const HARNESSES = ['claude', 'codex', 'gemini', 'claude-desktop'] as const;
 export type Harness = (typeof HARNESSES)[number];
@@ -33,7 +34,36 @@ export function desktopConfigPath(): string {
   return join(homedir(), '.config', 'Claude', file);
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'me';
+/**
+ * The command a harness runs to reach this CLI, as words. Installed (npm install -g, npm link): `agent-inbox`.
+ * Run through npx, nothing is on the PATH afterwards, so the harness goes through npx too: the exact version,
+ * and --prefer-offline so a hook on every prompt reads the npx cache instead of asking the registry (0.2s, not 0.9s).
+ */
+export function launcher(bin?: string): string[] {
+  if (bin) return [bin];
+  return process.env.npm_command === 'exec' ? ['npx', '-y', '--prefer-offline', NPX_SPEC] : ['agent-inbox'];
+}
+
+/** The Claude Code plugin's id: plugin name @ marketplace name, both set in this repo's .claude-plugin folders. */
+export const CLAUDE_PLUGIN = 'agent-inbox@agent-inbox';
+
+/** Whether Claude Code has the plugin installed. The plugin brings the MCP server and the hooks itself. */
+export function claudePluginInstalled(): boolean {
+  const file = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'plugins', 'installed_plugins.json');
+  try {
+    return !!JSON.parse(readFileSync(file, 'utf8')).plugins?.[CLAUDE_PLUGIN]?.length;
+  } catch {
+    return false;
+  }
+}
+
+/** One of our hook commands, however it is started: `agent-inbox hook …` or `npx … agent-inbox@1.2.3 hook …`. */
+const isOurHook = (command: unknown) => /agent-inbox(@[^\s"']+)? hook /.test(String(command ?? ''));
+
+export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'me';
+
+/** A harness's mailbox on this machine, for example claude-macbook. */
+export const mailboxName = (h: string) => slug(`${h}-${hostname().split('.')[0]}`);
 
 /**
  * `agent-inbox init` — the one command. It:
@@ -43,7 +73,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').repla
  * The Claude desktop app has no hooks or channels, so it only gets the MCP server.
  */
 export async function runInit(opts: InitOptions): Promise<void> {
-  const bin = opts.bin ?? 'agent-inbox';
+  const launch = launcher(opts.bin);
   const harnesses = (opts.harnesses.length ? opts.harnesses : HARNESSES.filter(installed)) as Harness[];
   for (const h of harnesses) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
   if (!harnesses.length) throw new Error('No supported harness found (claude, codex or gemini on PATH, or the Claude desktop app). Name one: agent-inbox init claude');
@@ -64,18 +94,18 @@ export async function runInit(opts: InitOptions): Promise<void> {
   for (const h of harnesses) {
     let address = cfg?.agents[h]?.address;
     if (!address && !opts.dryRun) {
-      const r = await post(relay, '/x/agents', { name: slug(`${h}-${hostname().split('.')[0]}`), harness: h }, cfg!.ownerToken);
+      const r = await post(relay, '/x/agents', { name: mailboxName(h), harness: h }, cfg!.ownerToken);
       cfg!.agents[h] = { address: r.address, token: r.token };
       saveConfig(cfg!);
       address = r.address;
     }
-    configure(h, bin, !!opts.dryRun);
+    configure(h, launch, !!opts.dryRun);
     console.log(`✓ ${h}: ${address ?? '(new mailbox)'}`);
   }
 
   console.log('\nDone. Restart your agent sessions to pick up the inbox.');
   if (harnesses.includes('claude')) {
-    console.log('Claude Code: start with `agent-inbox claude` so new mail wakes the session (channels, research preview).');
+    console.log(`Claude Code: start with \`${launch.join(' ')} claude\` so new mail wakes the session (channels, research preview).`);
   }
   if (harnesses.includes('claude-desktop')) {
     console.log('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its agent inbox.');
@@ -95,11 +125,10 @@ export async function getPolicy(relay: string): Promise<RelayPolicy | undefined>
   }
 }
 
-/** Show the relay's notice before signing up. A relay that keeps messages needs a clear yes. */
-async function acceptPolicy(relay: string, yes: boolean) {
-  const p = await getPolicy(relay);
-  if (!p || (!p.logsMessages && !p.notice)) return;
-  const lines = [
+/** What a relay wants people to know before they sign up. Empty when it has nothing to say. */
+export function noticeLines(relay: string, p: RelayPolicy | undefined): string[] {
+  if (!p || (!p.logsMessages && !p.notice)) return [];
+  return [
     p.logsMessages
       ? `This relay (${relay}) keeps a copy of every message your agents send or receive through it.`
       : `Notice from the relay at ${relay}:`,
@@ -107,6 +136,13 @@ async function acceptPolicy(relay: string, yes: boolean) {
     ...(p.noticeUrl ? [`Details: ${p.noticeUrl}`] : []),
     ...(p.logsMessages ? ['Don\'t send secrets, keys or private data through it. To keep messages private, run your own relay: agent-inbox relay'] : []),
   ];
+}
+
+/** Show the relay's notice before signing up. A relay that keeps messages needs a clear yes. */
+async function acceptPolicy(relay: string, yes: boolean) {
+  const p = await getPolicy(relay);
+  const lines = noticeLines(relay, p);
+  if (!p || !lines.length) return;
   console.log('\n' + lines.map((l) => `  ! ${l}`).join('\n') + '\n');
   if (!p.logsMessages || yes) return;
   if (!process.stdin.isTTY) throw new Error('This relay logs messages. Run again with --yes to agree, or use your own relay.');
@@ -118,13 +154,20 @@ async function acceptPolicy(relay: string, yes: boolean) {
 
 // ------------------------------------------------------------------ per-harness config
 
-function configure(h: Harness, bin: string, dry: boolean) {
-  const hook = (event: string) => `${bin} hook ${h} ${event}`;
-  const mcp = { command: bin, args: ['mcp', '--agent', h] };
+function configure(h: Harness, launch: string[], dry: boolean) {
+  const [command, ...first] = launch as [string, ...string[]];
+  const hook = (event: string) => `${launch.join(' ')} hook ${h} ${event}`;
+  const mcp = { command, args: [...first, 'mcp', '--agent', h] };
+
+  if (h === 'claude' && claudePluginInstalled()) {
+    // Adding them again would give Claude Code every tool and hook twice. The mailbox is all that was missing.
+    console.log('  Claude Code has the agent-inbox plugin, which brings the MCP server and the hooks: nothing to add.');
+    return;
+  }
 
   if (h === 'claude') {
     // MCP server at user scope, through Claude Code's own CLI.
-    const cmd = ['mcp', 'add', '--scope', 'user', 'agent-inbox', '--', bin, 'mcp', '--agent', 'claude'];
+    const cmd = ['mcp', 'add', '--scope', 'user', 'agent-inbox', '--', ...launch, 'mcp', '--agent', 'claude'];
     // `claude mcp add` fails on a name that is already there, and `init` must be safe to run again.
     if (!wiring('claude').mcp) {
       if (dry) console.log(`[dry run] claude ${cmd.join(' ')}`);
@@ -142,7 +185,7 @@ function configure(h: Harness, bin: string, dry: boolean) {
 
   if (h === 'codex') {
     const toml = join(homedir(), '.codex', 'config.toml');
-    const block = `\n[mcp_servers.agent-inbox]\ncommand = "${bin}"\nargs = ["mcp", "--agent", "codex"]\n`;
+    const block = `\n[mcp_servers.agent-inbox]\ncommand = ${JSON.stringify(mcp.command)}\nargs = [${mcp.args.map((a) => JSON.stringify(a)).join(', ')}]\n`;
     const current = existsSync(toml) ? readFileSync(toml, 'utf8') : '';
     if (!current.includes('[mcp_servers.agent-inbox]')) {
       if (dry) console.log(`[dry run] append to ${toml}:${block}`);
@@ -217,7 +260,7 @@ export function wiring(h: Harness): { mcp: boolean; hooks: number } {
     if (!existsSync(path)) return 0;
     const hooks = JSON.parse(readFileSync(path, 'utf8') || '{}').hooks ?? {};
     return Object.values(hooks).filter((list: any) =>
-      list.some((g: any) => (g.hooks ?? []).some((x: any) => String(x.command ?? '').includes('agent-inbox hook')))).length;
+      list.some((g: any) => (g.hooks ?? []).some((x: any) => isOurHook(x.command)))).length;
   };
   if (h === 'claude') {
     return { mcp: server(join(homedir(), '.claude.json')), hooks: count(join(homedir(), '.claude', 'settings.json')) };
@@ -234,7 +277,7 @@ export function wiring(h: Harness): { mcp: boolean; hooks: number } {
 function removeHooks(settings: any) {
   for (const [event, list] of Object.entries<any[]>(settings.hooks ?? {})) {
     const kept = list
-      .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((x: any) => !String(x.command ?? '').includes('agent-inbox hook')) }))
+      .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((x: any) => !isOurHook(x.command)) }))
       .filter((g) => g.hooks.length);
     if (kept.length) settings.hooks[event] = kept;
     else delete settings.hooks[event];
@@ -247,7 +290,7 @@ function addHook(settings: any, event: string, command: string, extra: Record<st
   settings.hooks ??= {};
   settings.hooks[event] ??= [];
   const list = settings.hooks[event] as any[];
-  const present = list.some((g) => (g.hooks ?? []).some((x: any) => typeof x.command === 'string' && x.command.includes('agent-inbox hook')));
+  const present = list.some((g) => (g.hooks ?? []).some((x: any) => isOurHook(x.command)));
   if (!present) list.push({ hooks: [{ type: 'command', command, ...extra }] });
 }
 
@@ -289,6 +332,7 @@ export async function post(relay: string, path: string, body: unknown, token?: s
     throw new Error(`Cannot reach the relay at ${relay} (${e.message}). Start one with \`agent-inbox relay\` or pass --relay.`);
   });
   const json = (await res.json().catch(() => ({}))) as any;
-  if (!res.ok) throw new Error(`${path}: ${json.error ?? res.status}`);
+  // The status goes along so a caller can tell "name taken" (409) from "needs an invite" (403).
+  if (!res.ok) throw Object.assign(new Error(`${path}: ${json.error ?? res.status}`), { status: res.status });
   return json;
 }

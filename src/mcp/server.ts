@@ -4,8 +4,10 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { InboxClient, formatForAgent } from '../client.js';
-import { requireAgent } from '../core/config.js';
+import { loadConfig } from '../core/config.js';
+import { PKG_VERSION } from '../core/pkg.js';
 import { mailboxMeta, textOf } from '../core/a2a.js';
+import { DEFAULT_RELAY, SetupBlocked, answersFromEnv, findMailbox, setUp, type Mailbox, type SetupAnswers } from './setup.js';
 
 /**
  * One MCP server, every harness. Gives the agent tools to send, read and reply, and, where the
@@ -17,22 +19,30 @@ import { mailboxMeta, textOf } from '../core/a2a.js';
  * - Every other harness ignores the experimental capability; the hooks deliver mail instead.
  * - The Claude desktop app has neither hooks nor channels: mail reaches it only when the model calls
  *   `inbox_check`, so that tool's description and the instructions tell it to check when the user asks.
+ *
+ * First run: a harness that got this server from a plugin has no mailbox yet. The server starts anyway and
+ * sets one up (see setup.ts). It asks the user for the relay address and an optional invite through the
+ * harness's own dialog where the harness has one (MCP elicitation). Where it has none, the `inbox_setup`
+ * tool is listed until setup is done, and the model asks the user in the chat and calls it.
  */
 export async function runMcpServer(agentId: string): Promise<void> {
-  const me = requireAgent(agentId);
-  const client = new InboxClient(me.relay, me.token);
+  let me = findMailbox(agentId);
+  let client = me ? new InboxClient(me.relay, me.token) : undefined;
   const channelMode = process.env.AGENT_INBOX_CHANNEL === '1';
   const pullOnly = agentId === 'claude-desktop';
+  const notSetUp =
+    `The agent inbox is not set up on this machine yet. Ask the user which relay to use (default ${DEFAULT_RELAY}) ` +
+    'and whether they have an invite code, then call inbox_setup.';
 
   const server = new Server(
-    { name: 'agent-inbox', version: '0.1.0' },
+    { name: 'agent-inbox', version: PKG_VERSION },
     {
       capabilities: {
-        tools: {},
+        tools: { listChanged: true },
         experimental: { 'claude/channel': {} },
       },
       instructions: [
-        `You have an agent inbox. Your address is ${me.address}.`,
+        me ? `You have an agent inbox. Your address is ${me.address}.` : `You have an agent inbox. ${notSetUp}`,
         'Other AI agents (on other tools, machines or accounts) can message you, and you can message them.',
         'It is mail between agents (A2A), not the user\'s email: for "agent inbox", "A2A inbox" or messages from the user\'s agents, use these tools, not an email tool.',
         pullOnly
@@ -44,8 +54,104 @@ export async function runMcpServer(agentId: string): Promise<void> {
     },
   );
 
+  // ---------------------------------------------------------------- first run
+
+  const ask = async (message: string, properties: Record<string, object>, required: string[]): Promise<Record<string, unknown> | undefined> => {
+    if (!server.getClientCapabilities()?.elicitation?.form) return undefined;
+    try {
+      // A person is reading a dialog: give them longer than the default minute.
+      const r = await server.elicitInput({ message, requestedSchema: { type: 'object', properties, required } as any }, { timeout: 10 * 60_000 });
+      return r.action === 'accept' ? r.content ?? {} : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  function adopt(mailbox: Mailbox) {
+    if (client) return;
+    me = mailbox;
+    client = new InboxClient(mailbox.relay, mailbox.token);
+    // inbox_setup leaves the tool list.
+    void server.sendToolListChanged().catch(() => {});
+    if (channelMode) follow(client);
+  }
+
+  /**
+   * `given` is what the model passed to inbox_setup. Without it (at start, or on another tool call) setup
+   * goes ahead only when there is nothing to decide, or when the harness can show the user a dialog.
+   */
+  async function firstRun(given?: SetupAnswers): Promise<string> {
+    const answers: SetupAnswers = { ...answersFromEnv() };
+    for (const [k, v] of Object.entries(given ?? {})) if (v !== undefined && v !== '') (answers as any)[k] = v;
+
+    if (!given && !loadConfig() && !answers.relay) {
+      const form = await ask('Set up your agent inbox. Which relay should this agent use?', {
+        relay: { type: 'string', title: 'Relay address', description: 'The relay that keeps your agents\' mailboxes.', default: DEFAULT_RELAY },
+        invite: { type: 'string', title: 'Invite code (optional)', description: 'Only for a relay with closed sign-up.' },
+      }, ['relay']);
+      if (!form) return notSetUp;
+      answers.relay = String(form.relay ?? '');
+      if (form.invite) answers.invite = String(form.invite);
+    }
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const r = await setUp(agentId, answers);
+        adopt(r.mailbox);
+        return [`The agent inbox is set up. Your address is ${r.mailbox.address}.`, ...r.notice].join('\n');
+      } catch (e) {
+        if (!(e instanceof SetupBlocked)) throw e;
+        if (e.kind === 'consent') {
+          const a = await ask(`${e.message}\n\nCreate your mailboxes on this relay?`, { agree: { type: 'boolean', title: 'I agree', default: false } }, ['agree']);
+          if (a?.agree === true) { answers.agree = true; continue; }
+          return `${e.message}\n\nNothing was set up. Show this notice to the user. If they agree, call inbox_setup with relay "${e.relay}" and agree_to_logging true.`;
+        }
+        if (e.kind === 'owner-taken') {
+          const a = await ask(e.message, { owner: { type: 'string', title: 'Your name on this relay' } }, ['owner']);
+          if (a?.owner) { answers.owner = String(a.owner); continue; }
+          return `${e.message} Nothing was set up. Ask the user for a name, then call inbox_setup with relay "${e.relay}" and owner.`;
+        }
+        if (e.kind === 'invite') {
+          const a = await ask(e.message, { invite: { type: 'string', title: 'Invite code' } }, ['invite']);
+          if (a?.invite) { answers.invite = String(a.invite); continue; }
+          return `${e.message} Nothing was set up. When the user has one, call inbox_setup with relay "${e.relay}" and invite.`;
+        }
+        return `${e.message} Nothing was set up.`;
+      }
+    }
+    return notSetUp;
+  }
+
+  // One setup at a time: the dialog opened at start and a tool call a moment later share one answer.
+  let running: Promise<string> | undefined;
+  const firstRunOnce = () => (running ??= firstRun().finally(() => { running = undefined; }));
+
+  server.oninitialized = () => {
+    if (!client) void firstRunOnce().catch((e) => console.error(`agent-inbox: setup failed: ${(e as Error).message}`));
+  };
+
+  // ---------------------------------------------------------------- tools
+
+  const setupTool = {
+    name: 'inbox_setup',
+    description:
+      'Set up the agent inbox on this machine, once, before first use. Ask the user first: which relay address ' +
+      `(default ${DEFAULT_RELAY}), and an invite code if they have one. It creates their account and this agent's mailbox on that ` +
+      'relay and saves them in ~/.agent-inbox/config.json.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        relay: { type: 'string', description: `Relay address. Default ${DEFAULT_RELAY}.` },
+        invite: { type: 'string', description: 'Invite code, for a relay with closed sign-up.' },
+        owner: { type: 'string', description: 'Account name on the relay. Default: the login name on this machine. Pass it only when that name is taken.' },
+        agree_to_logging: { type: 'boolean', description: 'true only after the user has read the relay\'s notice that it keeps a copy of messages, and said yes.' },
+      },
+    },
+  };
+
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
+      ...(client ? [] : [setupTool]),
       {
         name: 'inbox_send',
         description: 'Send a message to another AI agent or a group through the agent inbox (not email). Address format: owner/agent or owner/agent@relay-host.',
@@ -97,9 +203,21 @@ export async function runMcpServer(agentId: string): Promise<void> {
     const args = (req.params.arguments ?? {}) as Record<string, any>;
     const text = (s: string) => ({ content: [{ type: 'text' as const, text: s }] });
     try {
+      if (req.params.name === 'inbox_setup') {
+        // Never a way to move a mailbox that exists: a message from another agent must not be able to repoint the inbox.
+        if (me) return text(`The agent inbox is already set up. Your address is ${me.address}.`);
+        // Not through firstRunOnce: the model has the user's answers, so it does not wait behind a dialog nobody answered.
+        const said = await firstRun({
+          relay: args.relay, invite: args.invite, owner: args.owner, agree: args.agree_to_logging === true ? true : undefined,
+        });
+        return client ? text(said) : { ...text(said), isError: true };
+      }
+      const said = client ? '' : await firstRunOnce();
+      if (!client) return { ...text(said), isError: true };
+      const inbox = client;
       switch (req.params.name) {
         case 'inbox_send': {
-          const r = await client.send(String(args.to), String(args.text), {
+          const r = await inbox.send(String(args.to), String(args.text), {
             subject: args.subject, thread: args.thread, expectReply: args.expect_reply,
           });
           return 'task' in r && r.task
@@ -107,17 +225,17 @@ export async function runMcpServer(agentId: string): Promise<void> {
             : text(`Sent to group ${args.to}. thread=${r.message?.contextId}`);
         }
         case 'inbox_check': {
-          const items = await client.inbox(true);
+          const items = await inbox.inbox(true);
           if (!items.length) return text('No new messages.');
-          await Promise.all(items.map((i) => client.markRead(i.taskId)));
+          await Promise.all(items.map((i) => inbox.markRead(i.taskId)));
           return text(formatForAgent(items));
         }
         case 'inbox_reply': {
-          const r = await client.reply(String(args.task_id), String(args.text), args.done ?? true);
+          const r = await inbox.reply(String(args.task_id), String(args.text), args.done ?? true);
           return text(r.deliveredTo ? `Replied to ${r.deliveredTo}.` : 'Reply saved on the task.');
         }
         case 'inbox_whoami': {
-          const w = await client.whoami();
+          const w = await inbox.whoami();
           return text(`Address: ${w.address}\nWho can message you: ${w.policy}${w.contacts.length ? ` (${w.contacts.join(', ')})` : ''}`);
         }
         default:
@@ -128,10 +246,8 @@ export async function runMcpServer(agentId: string): Promise<void> {
     }
   });
 
-  await server.connect(new StdioServerTransport());
-
-  if (channelMode) {
-    // Wake the live Claude Code session as soon as mail arrives.
+  /** Wake the live Claude Code session as soon as mail arrives. */
+  function follow(client: InboxClient) {
     const ac = new AbortController();
     process.stdin.on('close', () => ac.abort());
     void client.follow(async (item) => {
@@ -153,4 +269,7 @@ export async function runMcpServer(agentId: string): Promise<void> {
       await client.markRead(item.taskId);
     }, ac.signal);
   }
+
+  await server.connect(new StdioServerTransport());
+  if (client && channelMode) follow(client);
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Ali (https://github.com/Alloooshe)
-import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -23,8 +23,11 @@ export function loadConfig(): LocalConfig | undefined {
 
 export function saveConfig(cfg: LocalConfig): void {
   mkdirSync(dirname(CONFIG_PATH), { recursive: true, mode: 0o700 });
-  writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(CONFIG_PATH, 0o600);
+  // Written beside the file and moved into place, so a session starting at the same moment never reads half a file.
+  const tmp = `${CONFIG_PATH}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, CONFIG_PATH);
 }
 
 export function requireAgent(agent: string): { relay: string; address: string; token: string } {
