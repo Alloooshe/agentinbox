@@ -78,7 +78,7 @@ export async function runInit(opts: InitOptions): Promise<void> {
     console.log('Claude Code: start with `agent-inbox claude` so new mail wakes the session (channels, research preview).');
   }
   if (harnesses.includes('claude-desktop')) {
-    console.log('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its inbox.');
+    console.log('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its agent inbox.');
   }
 }
 

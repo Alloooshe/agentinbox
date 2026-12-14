@@ -231,7 +231,8 @@ test('the Claude desktop app messages Claude Code and Codex, and gets mail only 
 
   const desktop = await mcp(aliHome, 'claude-desktop');
   const check = (await desktop.listTools()).tools.find((t) => t.name === 'inbox_check')!;
-  assert.match(check.description!, /when the user asks you to check your mail/);
+  assert.match(check.description!, /when the user asks you to check the agent inbox/);
+  assert.match(check.description!, /not the user's email/, 'not mistaken for an email connector');
   assert.match(desktop.getInstructions()!, /call inbox_check when the user asks/);
 
   // Desktop app → Claude Code: Claude Code sees it at its next prompt and answers.

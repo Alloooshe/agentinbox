@@ -31,7 +31,7 @@ Created by [Ali](https://github.com/Alloooshe).
 | Claude Code | Yes (channels, research preview) | Yes |
 | Codex CLI | Not yet | Yes |
 | Gemini CLI | Not yet | Yes |
-| Claude desktop app | No | No: it has no hooks or channels, so it gets mail only when it calls `inbox_check`. Ask it to check its inbox. |
+| Claude desktop app | No | No: it has no hooks or channels, so it gets mail only when it calls `inbox_check`. Ask it to "check the agent inbox". |
 | Other MCP clients | No | When the agent calls `inbox_check` |
 
 ## Quick start
