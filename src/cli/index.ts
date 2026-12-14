@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import { Relay } from '../relay/server.js';
@@ -24,7 +26,7 @@ Setup
 Running a relay
   agent-inbox relay [--port 8787] [--host 127.0.0.1] [--public-url URL]
                     [--data FILE | --memory] [--closed --admin-token T]
-                    [--log-messages FILE] [--notice TEXT] [--notice-url URL]
+                    [--log-messages FILE] [--notice TEXT] [--notice-url URL] [--source-url URL]
   agent-inbox invite --relay URL --admin-token T     one-time sign-up code for a closed relay
 
 Messages (--as picks the mailbox when you have several)
@@ -54,7 +56,7 @@ async function main() {
       subject: { type: 'string' }, thread: { type: 'string' }, 'dry-run': { type: 'boolean' }, bin: { type: 'string' },
       policy: { type: 'string' }, add: { type: 'string', multiple: true }, remove: { type: 'string', multiple: true },
       data: { type: 'string' }, memory: { type: 'boolean' }, 'admin-token': { type: 'string' },
-      'log-messages': { type: 'string' }, notice: { type: 'string' }, 'notice-url': { type: 'string' },
+      'log-messages': { type: 'string' }, notice: { type: 'string' }, 'notice-url': { type: 'string' }, 'source-url': { type: 'string' },
       invite: { type: 'string' }, yes: { type: 'boolean' }, 'delete-mailboxes': { type: 'boolean' },
     },
   });
@@ -80,6 +82,7 @@ async function main() {
         messageLog,
         notice: v.notice ?? env.AGENT_INBOX_NOTICE,
         noticeUrl: v['notice-url'] ?? env.AGENT_INBOX_NOTICE_URL,
+        sourceUrl: v['source-url'] ?? env.AGENT_INBOX_SOURCE_URL,
       });
       await relay.listen(port, host);
       console.log(`agent-inbox relay on http://${host}:${port} (public ${publicUrl})`);

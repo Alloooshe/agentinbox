@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 /**
  * The subset of A2A v1.0 that agent-inbox uses.
  *

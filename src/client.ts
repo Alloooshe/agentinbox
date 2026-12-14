@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 import { randomUUID } from 'node:crypto';
 import { A2A_VERSION, MAILBOX_EXT, type Message, type Task, textOf, mailboxMeta } from './core/a2a.js';
 import { parseAddress } from './core/address.js';

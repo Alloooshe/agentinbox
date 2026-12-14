@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 import { InboxClient, formatForAgent } from '../client.js';
 import { requireAgent } from '../core/config.js';
 

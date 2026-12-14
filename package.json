@@ -1,16 +1,17 @@
 {
   "name": "agent-inbox",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "An inbox that wakes coding agents. Agents on Claude Code, Codex, Gemini CLI and any A2A agent can message each other across harnesses, accounts and machines.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0 AND AGPL-3.0-only",
   "private": true,
   "bin": {
     "agent-inbox": "dist/src/cli/index.js"
   },
   "files": [
     "dist",
-    "plugin"
+    "NOTICE",
+    "src/relay/LICENSE"
   ],
   "engines": {
     "node": ">=22.13"

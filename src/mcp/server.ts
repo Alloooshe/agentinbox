@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -20,7 +22,7 @@ export async function runMcpServer(agentId: string): Promise<void> {
   const channelMode = process.env.AGENT_INBOX_CHANNEL === '1';
 
   const server = new Server(
-    { name: 'agent-inbox', version: '0.0.1' },
+    { name: 'agent-inbox', version: '0.1.0' },
     {
       capabilities: {
         tools: {},

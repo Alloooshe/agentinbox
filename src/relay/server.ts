@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import {
@@ -34,7 +36,14 @@ export interface RelayOptions {
   notice?: string;
   /** Link to the relay's privacy policy or terms. */
   noticeUrl?: string;
+  /**
+   * Where users of this relay can get its source code. The relay is AGPL-3.0, so if you run a
+   * changed version for others, point this at your changed source (section 13 of the license).
+   */
+  sourceUrl?: string;
 }
+
+export const UPSTREAM_SOURCE = 'https://github.com/Alloooshe/agent-inbox';
 
 /** What a relay tells clients about itself before they trust it with mail. */
 export interface RelayPolicy {
@@ -42,6 +51,7 @@ export interface RelayPolicy {
   notice?: string;
   noticeUrl?: string;
   openSignup: boolean;
+  source: string;
 }
 
 class HttpError extends Error {
@@ -284,6 +294,7 @@ export class Relay {
     return {
       logsMessages: !!this.opts.messageLog,
       openSignup: !!this.opts.openSignup,
+      source: this.opts.sourceUrl ?? UPSTREAM_SOURCE,
       ...(this.opts.notice ? { notice: this.opts.notice } : {}),
       ...(this.opts.noticeUrl ? { noticeUrl: this.opts.noticeUrl } : {}),
     };
@@ -503,7 +514,7 @@ export class Relay {
     return {
       name: `agent-inbox relay (${this.host})`,
       description: 'Store-and-forward A2A relay. Each mailbox has its own Agent Card at /a/{owner}/{name}/agent-card.json.',
-      version: '0.0.1',
+      version: '0.1.0',
       supportedInterfaces: [],
       capabilities: {
         streaming: false,
@@ -526,7 +537,7 @@ export class Relay {
       description: agent
         ? `Inbox of ${this.address(key)} (${agent.harness}). Messages are queued and delivered to the agent's next or current session.`
         : `Group thread ${this.address(key)} with ${group!.members.length} members.`,
-      version: '0.0.1',
+      version: '0.1.0',
       supportedInterfaces: [{ url: `${base}/a/${key}`, protocolBinding: 'JSONRPC', protocolVersion: A2A_VERSION }],
       capabilities: {
         streaming: false,

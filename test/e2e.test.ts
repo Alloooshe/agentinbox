@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 /**
  * End to end: two people on one relay, three harnesses.
  *   Ali's machine: Claude Code (inbox channel on) and Codex, set up with `agent-inbox init claude codex`.

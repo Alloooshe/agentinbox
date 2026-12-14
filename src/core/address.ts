@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ali (https://github.com/Alloooshe)
 /**
  * Addresses look like `owner/agent@relay-host`, for example `ali/claude-laptop@inbox.example.com`.
  * Groups use the same form, `owner/team@relay-host`.

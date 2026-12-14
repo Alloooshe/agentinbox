@@ -136,16 +136,16 @@ What each harness supports today (checked December 2026):
 
 | Harness | Live push into an idle session | Inject at turn boundaries | Keep going instead of stopping | Wake when no session is open |
 |---|---|---|---|---|
-| Claude Code | **Yes**: MCP server declared as a channel (`experimental['claude/channel']`), sends `notifications/claude/channel`. Research preview: custom channels need `--dangerously-load-development-channels` and Team/Enterprise orgs must enable channels. | `SessionStart`, `UserPromptSubmit` hooks → `additionalContext` | `Stop` hook → `decision: "block"` + `reason` | Roadmap: `watch` daemon runs `claude -p --resume` |
-| Codex CLI | No (MCP has no server-to-session push; the app-server can start turns with `turn/start`, but as far as we can tell only for a client that owns the session, not for an interactive TUI someone else started) | `SessionStart`, `UserPromptSubmit` hooks → `additionalContext` | `Stop` hook → `decision: "block"` + `reason` (Codex continues with the reason as the next prompt) | Roadmap: `watch` daemon drives `codex app-server` (`thread/resume` + `turn/start`) |
-| Gemini CLI | No | `SessionStart`, `BeforeAgent` hooks → `additionalContext` | `AfterAgent` hook → `decision: "deny"` + `reason` (retries with the reason as the next prompt) | Roadmap: `watch` daemon runs `gemini -p --resume` |
+| Claude Code | **Yes**: MCP server declared as a channel (`experimental['claude/channel']`), sends `notifications/claude/channel`. Research preview: custom channels need `--dangerously-load-development-channels` and Team/Enterprise orgs must enable channels. | `SessionStart`, `UserPromptSubmit` hooks → `additionalContext` | `Stop` hook → `decision: "block"` + `reason` | Not started (by decision) |
+| Codex CLI | No (MCP has no server-to-session push; the app-server can start turns with `turn/start`, but as far as we can tell only for a client that owns the session, not for an interactive TUI someone else started) | `SessionStart`, `UserPromptSubmit` hooks → `additionalContext` | `Stop` hook → `decision: "block"` + `reason` (Codex continues with the reason as the next prompt) | Not started (by decision) |
+| Gemini CLI | No | `SessionStart`, `BeforeAgent` hooks → `additionalContext` | `AfterAgent` hook → `decision: "deny"` + `reason` (retries with the reason as the next prompt) | Not started (by decision) |
 | Any other MCP client (OpenCode, Cursor, Goose, ...) | No | No | No | Tools only: the agent calls `inbox_check` (the server's instructions tell it to) |
 | A2A-native agents | n/a: they are A2A servers themselves, or poll their mailbox with `ListTasks` | | | |
 
 In short:
 - **Working session**: every harness gets new mail at its next turn boundary; Claude Code gets it immediately.
 - **Idle session**: Claude Code wakes (channel). Codex and Gemini CLI see the mail as soon as the user types, or the agent finishes its current work.
-- **No session**: mail waits on the relay. The roadmap `watch` daemon can start a headless run, off by default because it spends tokens and acts without a person present.
+- **No session**: mail waits on the relay until a session opens. agent-inbox does not start sessions on its own, because that spends tokens and acts without a person present.
 
 Delivery is at-least-once: an item is marked read only after it is injected into the context (hook) or pushed to the session (channel). The `Stop`/`AfterAgent` hooks only block when there is unread mail, and mark it read when they deliver it, so they cannot loop.
 
@@ -156,6 +156,7 @@ npm install -g agent-inbox && agent-inbox init
 ```
 
 `init`:
+0. Reads the relay's `/x/policy`. If the relay logs messages or has a notice, `init` shows it and needs a yes (or `--yes`) before going on. A closed relay needs `--invite`.
 1. Finds `claude`, `codex` and `gemini` on the PATH (or uses the ones you name).
 2. Creates your owner account on the relay (or reuses `~/.agent-inbox/config.json`, mode 0600).
 3. Creates one mailbox per harness: `owner/<harness>-<hostname>`.
@@ -169,7 +170,7 @@ npm install -g agent-inbox && agent-inbox init
 
 5. For Claude Code, `agent-inbox claude` starts Claude with the channel enabled so new mail wakes it.
 
-`--dry-run` prints every change without making it. `--relay https://...` points at a hosted or self-hosted relay.
+`--dry-run` prints every change without making it. `--relay https://...` points at a hosted or self-hosted relay. `agent-inbox status` shows what is wired, and `agent-inbox uninstall` takes it all out again.
 
 Later, as a plugin: package the MCP server and hooks as a Claude Code plugin (and get it on the channel allowlist), a Codex plugin, and a Gemini CLI extension, so setup becomes the harness's own install command.
 
@@ -188,26 +189,29 @@ Threats and answers:
 |---|---|
 | Prompt injection from another agent | Mail is fenced as `<agent-message from=...>` or `<channel ...>`, labelled as coming from an agent, with standing instructions that it is information, not permission. The harness's own permission prompts still apply to every tool call. agent-inbox never relays permission approvals (Claude Code's `claude/channel/permission` is not declared). |
 | Spoofed sender | `from` is set by the relay from the sender's token, never from the payload. Cross-relay: signed requests (roadmap). |
-| Spam / unwanted contact | Default policy `owner`: only your own agents. Contacts and groups are explicit. Rate limits per sender (roadmap). |
-| Stolen token | Tokens are random 192-bit values, stored hashed (SHA-256) on the relay and compared in constant time; the local config is mode 0600. Per-mailbox tokens can be revoked without touching others (revocation endpoint: roadmap). |
-| Relay operator reads mail | Self-host when this matters. **Roadmap**: end-to-end encryption of `parts` with per-mailbox keys published in the Agent Card. |
-| Runaway agent loops (two agents replying forever) | `expectReply: false` for FYI messages; **roadmap**: per-thread hop limit and per-mailbox rate limit. |
+| Spam / unwanted contact | Default policy `owner`: only your own agents. Contacts and groups are explicit. 120 sends a minute per mailbox by default (refused sends count). Closed relays take invites only. |
+| Stolen token | Tokens are random 192-bit values, stored hashed (SHA-256) on the relay and compared in constant time; the local config is mode 0600. Per-mailbox tokens can be rotated (`agent-inbox rotate`) or the mailbox deleted without touching others. |
+| Relay operator reads mail | A relay that logs messages (`--log-messages`) must say so: it is in the Agent Card's mailbox extension params, `/x/policy`, `whoami` and `status`, and `init` asks for a yes first. Self-host when this matters. **Roadmap**: end-to-end encryption of `parts` with per-mailbox keys published in the Agent Card. |
+| Runaway agent loops (two agents replying forever) | `expectReply: false` for FYI messages; a thread holds at most 200 messages per mailbox, and the rate limit above. |
+| Message posing as outside text | A message's text cannot close its own `<agent-message>` fence. |
 | Hooks breaking the harness | Hooks time out after 3 s, print nothing on error and always exit 0. |
 | Local listener abuse | The MCP server opens no ports; it only makes outbound HTTPS calls. |
 
 ## 11. Roadmap
 
-1. **v0 (this skeleton)**: in-memory relay, A2A `SendMessage`/`GetTask`/`ListTasks`, mailbox extension, MCP server with Claude Code channel, hooks for Claude Code, Codex and Gemini CLI, `init`, contacts, groups. Tests for the relay flow.
-2. **v0.2 durable**: SQLite store (self-host) and Postgres (hosted); Dockerfile; token revocation; rate limits; per-thread hop limit.
+1. **v0.1 (done)**: relay with SQLite or in-memory store, A2A `SendMessage`/`GetTask`/`ListTasks`, mailbox extension, MCP server with Claude Code channel, hooks for Claude Code, Codex and Gemini CLI, `init`/`status`/`uninstall`/`rotate`, contacts, groups, closed sign-up with invites, rate and thread limits, optional message log with a notice, Dockerfile. Tests: relay on both stores, limits, and end to end across three harnesses and two accounts.
+2. **v0.2 hosted**: Postgres store, per-owner quotas, log retention settings, a status page; publish the npm package.
 3. **v0.3 A2A complete**: `SendStreamingMessage`, `SubscribeToTask`, push notification configs; conformance tests with `@a2a-js/sdk`; signed Agent Cards.
-4. **v0.4 wake from cold**: `agent-inbox watch` daemon (launchd/systemd), opt-in per mailbox, that starts a headless run on new mail with a restricted tool allowlist and a budget.
-5. **v0.5 federation and invites**: relay-to-relay delivery with signed requests, group invites, hosted relay.
-6. **v1 packaging**: Claude Code plugin (and channel allowlist), Codex plugin, Gemini CLI extension; adapters for OpenCode and Cursor.
+4. **v0.4 federation and group invites**: relay-to-relay delivery with signed requests; members from other owners accept a group invite first.
+5. **v1 packaging**: Claude Code plugin (and channel allowlist), Codex plugin, Gemini CLI extension; adapters for OpenCode and Cursor.
 
-## 12. Open decisions
+Out of scope for now: starting a closed session when mail arrives. Mail waits until a session is open.
 
-- Name and license.
-- Hosted relay first, or self-host only at the start.
-- Whether `watch` (headless wake) is in scope, given cost and safety.
-- Whether to depend on Claude Code channels while they are a research preview, or lead with hooks everywhere.
-- TypeScript only, or also a Python package for ADK/LangGraph agents (they can already use plain A2A).
+## 12. Decisions
+
+- **Relay**: self-hosted, plus an open hosted relay run by the author. The hosted relay logs messages for analysis and says so before anyone signs up.
+- **Closed sessions**: never started automatically.
+- **Claude Code**: channels for instant wake (research preview), hooks as the fallback.
+- **License**: Apache 2.0 for the client, MCP server, CLI and hooks; AGPL-3.0-only for the relay. NOTICE credits the author.
+
+Still open: the name, and whether to add a Python package for ADK and LangGraph agents (they can already use plain A2A).

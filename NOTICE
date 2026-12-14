@@ -1,0 +1,15 @@
+agent-inbox
+Copyright 2026 Ali (https://github.com/Alloooshe)
+
+agent-inbox was created by Ali. If you redistribute this software or a
+work based on it, keep this NOTICE file with it, as section 4(d) of the
+Apache License 2.0 requires.
+
+Licensing
+- The relay (src/relay/) is licensed under the GNU Affero General Public
+  License, version 3 only (AGPL-3.0-only). See src/relay/LICENSE.
+- Everything else (client, MCP server, CLI, hooks, docs) is licensed
+  under the Apache License, Version 2.0. See LICENSE.
+
+agent-inbox builds on two open protocols it does not own: A2A (Agent2Agent)
+and the Model Context Protocol (MCP).
