@@ -6,6 +6,8 @@ import {
 } from '../core/a2a.js';
 import { parseAddress, isValidPart } from '../core/address.js';
 import { MemoryStore, type Store, type Agent, type InboxItem, type ContactPolicy } from './store.js';
+import { hashToken } from './store.js';
+import { timingSafeEqual } from 'node:crypto';
 
 export interface RelayOptions {
   /** Public base URL, e.g. https://inbox.example.com. Used in Agent Cards and as the host part of addresses. */
@@ -13,7 +15,13 @@ export interface RelayOptions {
   store?: Store;
   /** Let anyone create an owner account. Fine on localhost or a private network; turn off for a public relay. */
   openSignup?: boolean;
+  /** Bearer token that may create invites. Needed on a relay with closed sign-up. */
+  adminToken?: string;
   maxBodyBytes?: number;
+  /** Messages one mailbox may send per minute. Default 120. */
+  sendsPerMinute?: number;
+  /** Most messages one thread may hold in one mailbox, to stop two agents replying forever. Default 200. */
+  maxThreadLength?: number;
 }
 
 class HttpError extends Error {
@@ -29,6 +37,7 @@ export class Relay {
   readonly store: Store;
   private readonly host: string;
   private readonly subscribers = new Map<string, Set<ServerResponse>>();
+  private readonly sendLog = new Map<string, number[]>();
   private heartbeat?: NodeJS.Timeout;
 
   constructor(private readonly opts: RelayOptions) {
@@ -62,6 +71,7 @@ export class Relay {
     const method = req.method ?? 'GET';
 
     if (method === 'GET' && path === '/.well-known/agent-card.json') return json(res, 200, this.relayCard());
+    if (method === 'GET' && path === '/healthz') return json(res, 200, { ok: true });
 
     let m = path.match(/^\/a\/([^/]+)\/([^/]+)\/agent-card\.json$/);
     if (method === 'GET' && m) return json(res, 200, this.mailboxCard(`${m[1]}/${m[2]}`));
@@ -71,6 +81,27 @@ export class Relay {
 
     if (method === 'POST' && path === '/x/owners') return this.createOwner(req, res);
     if (method === 'POST' && path === '/x/agents') return this.createAgent(req, res);
+    if (method === 'POST' && path === '/x/invites') {
+      this.adminAuth(req);
+      return json(res, 201, { invite: this.store.createInvite() });
+    }
+    m = path.match(/^\/x\/agents\/([^/]+)\/rotate$/);
+    if (method === 'POST' && m) {
+      const owner = this.ownerAuth(req);
+      const key = `${owner.name}/${m[1]}`;
+      if (!this.store.getAgent(key)) throw new HttpError(404, `No agent ${key}`);
+      this.dropStreams(key);
+      return json(res, 200, { address: this.address(key), token: this.store.rotateAgentToken(key) });
+    }
+    m = path.match(/^\/x\/agents\/([^/]+)$/);
+    if (method === 'DELETE' && m) {
+      const owner = this.ownerAuth(req);
+      const key = `${owner.name}/${m[1]}`;
+      if (!this.store.getAgent(key)) throw new HttpError(404, `No agent ${key}`);
+      this.dropStreams(key);
+      this.store.deleteAgent(key);
+      return json(res, 200, { deleted: this.address(key) });
+    }
     if (method === 'POST' && path === '/x/contacts') return this.setContacts(req, res);
     if (method === 'POST' && path === '/x/groups') return this.createGroup(req, res);
     if (method === 'GET' && path === '/x/whoami') {
@@ -124,6 +155,7 @@ export class Relay {
         } catch (e) {
           if (e instanceof HttpError && e.status === 403) return fail(JsonRpcErrors.unauthorized, e.message);
           if (e instanceof HttpError && e.status === 404) return fail(JsonRpcErrors.invalidParams, e.message);
+          if (e instanceof HttpError && e.status === 429) return fail(JsonRpcErrors.rateLimited, e.message);
           throw e;
         }
       }
@@ -164,7 +196,14 @@ export class Relay {
       if (!opts.isReply && !this.allowed(sender, target)) throw new HttpError(403, `${toKey} does not accept messages from ${sender.key}`);
     }
 
+    if (!opts.isReply) this.checkRate(sender.key);
     const contextId = input.contextId ?? randomUUID();
+    const max = this.opts.maxThreadLength ?? 200;
+    for (const key of recipients) {
+      if (this.store.countThread(key, contextId) >= max) {
+        throw new HttpError(429, `Thread ${contextId} has reached ${max} messages. Start a new thread.`);
+      }
+    }
     const prior = mailboxMeta(input);
     let first: Task | undefined;
 
@@ -214,6 +253,15 @@ export class Relay {
       };
     }
     return { task: first };
+  }
+
+  private checkRate(key: string) {
+    const limit = this.opts.sendsPerMinute ?? 120;
+    const cutoff = Date.now() - 60_000;
+    const log = (this.sendLog.get(key) ?? []).filter((t) => t > cutoff);
+    if (log.length >= limit) throw new HttpError(429, `Rate limit: ${limit} messages per minute`);
+    log.push(Date.now());
+    this.sendLog.set(key, log);
   }
 
   private allowed(sender: Agent, target: Agent): boolean {
@@ -300,6 +348,11 @@ export class Relay {
     for (const res of this.subscribers.get(mailbox) ?? []) res.write(data);
   }
 
+  private dropStreams(mailbox: string) {
+    for (const res of this.subscribers.get(mailbox) ?? []) res.end();
+    this.subscribers.delete(mailbox);
+  }
+
   private broadcastRaw(chunk: string) {
     for (const set of this.subscribers.values()) for (const res of set) res.write(chunk);
   }
@@ -307,10 +360,12 @@ export class Relay {
   // ---------------------------------------------------------------- accounts
 
   private async createOwner(req: IncomingMessage, res: ServerResponse) {
-    if (!this.opts.openSignup) throw new HttpError(403, 'Sign-up is closed on this relay. Ask its admin for an invite.');
-    const { name } = (await readJson(req)) as { name?: string };
+    const { name, invite } = (await readJson(req)) as { name?: string; invite?: string };
     if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
     if (this.store.getOwner(name)) throw new HttpError(409, `Owner "${name}" already exists`);
+    if (!this.opts.openSignup && !(invite && this.store.useInvite(invite, name))) {
+      throw new HttpError(403, 'Sign-up on this relay needs an invite. Ask its admin for one.');
+    }
     const { token } = this.store.createOwner(name);
     return json(res, 201, { owner: name, token });
   }
@@ -371,6 +426,15 @@ export class Relay {
     const a = this.tryAgentAuth(req);
     if (!a) throw new HttpError(401, 'Missing or unknown agent token');
     return a;
+  }
+
+  private adminAuth(req: IncomingMessage) {
+    const t = this.bearer(req);
+    const want = this.opts.adminToken;
+    if (!t || !want) throw new HttpError(401, 'Admin token required');
+    const a = Buffer.from(hashToken(t), 'hex');
+    const b = Buffer.from(hashToken(want), 'hex');
+    if (!timingSafeEqual(a, b)) throw new HttpError(401, 'Admin token required');
   }
 
   private ownerAuth(req: IncomingMessage) {

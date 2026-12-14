@@ -133,4 +133,5 @@ export const JsonRpcErrors = {
   taskNotFound: { code: -32001, message: 'Task not found' },
   unsupported: { code: -32004, message: 'Unsupported operation' },
   unauthorized: { code: -32010, message: 'Not allowed to message this agent' },
+  rateLimited: { code: -32011, message: 'Too many messages' },
 } as const;
