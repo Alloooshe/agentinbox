@@ -125,9 +125,15 @@ function configure(h: Harness, bin: string, dry: boolean) {
   if (h === 'claude') {
     // MCP server at user scope, through Claude Code's own CLI.
     const cmd = ['mcp', 'add', '--scope', 'user', 'agent-inbox', '--', bin, 'mcp', '--agent', 'claude'];
-    if (dry) console.log(`[dry run] claude ${cmd.join(' ')}`);
-    else if (spawnSync('claude', cmd, { stdio: 'ignore' }).status !== 0) {
-      console.warn(`  could not run "claude mcp add"; run it yourself: claude ${cmd.join(' ')}`);
+    // `claude mcp add` fails on a name that is already there, and `init` must be safe to run again.
+    if (!wiring('claude').mcp) {
+      if (dry) console.log(`[dry run] claude ${cmd.join(' ')}`);
+      else {
+        const r = spawnSync('claude', cmd, { encoding: 'utf8' });
+        if (r.status !== 0 && !/already exists/i.test(`${r.stdout}${r.stderr}`)) {
+          console.warn(`  could not run "claude mcp add"; run it yourself: claude ${cmd.join(' ')}`);
+        }
+      }
     }
     editJson(join(homedir(), '.claude', 'settings.json'), dry, (s) => {
       for (const e of ['SessionStart', 'UserPromptSubmit', 'Stop']) addHook(s, e, hook(e), { timeout: 10 });

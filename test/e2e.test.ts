@@ -131,6 +131,18 @@ test('one command sets up Claude Code and Codex on one machine, Gemini CLI on an
   assert.equal(JSON.parse(read(aliHome, '.claude', 'settings.json')).hooks.Stop.length, 1);
 });
 
+test('init does not add the Claude Code MCP server a second time', async () => {
+  // What `claude mcp add --scope user` leaves behind after the first init.
+  const home = mkdtempSync(join(tmpdir(), 'ai-again-'));
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'agent-inbox': { command: 'agent-inbox', args: ['mcp', '--agent', 'claude'] } } }));
+  const again = await cli(home, ['init', 'claude', '--relay', base, '--dry-run']);
+  assert.equal(again.code, 0, again.out);
+  assert.doesNotMatch(again.out, /claude mcp add/);
+
+  const first = await cli(mkdtempSync(join(tmpdir(), 'ai-first-')), ['init', 'claude', '--relay', base, '--dry-run']);
+  assert.match(first.out, /\[dry run\] claude mcp add --scope user agent-inbox/);
+});
+
 test('Codex messages Claude Code: the channel wakes Claude, the reply wakes Codex through its Stop hook', async () => {
   const claudeAddr = config(aliHome).agents.claude.address.split('@')[0];
   const codexAddr = config(aliHome).agents.codex.address.split('@')[0];
