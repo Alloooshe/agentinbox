@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Ali (https://github.com/Alloooshe)
 /**
- * End to end: two people on one relay, three harnesses.
- *   Ali's machine: Claude Code (inbox channel on) and Codex, set up with `agent-inbox init claude codex`.
+ * End to end: two people on one relay, four harnesses.
+ *   Ali's machine: Claude Code (inbox channel on) and Codex, set up with `agent-inbox init claude codex`,
+ *   and the Claude desktop app, which a plain `agent-inbox init` finds by its config file.
  *   Bob's machine: Gemini CLI, set up with `agent-inbox init gemini` under his own account.
  * The test runs the real CLI and the real MCP servers as child processes, each with its own HOME.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import type { Server, AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -32,8 +33,16 @@ const clients: Client[] = [];
 function envFor(home: string, extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, val] of Object.entries(process.env)) if (val !== undefined && !k.startsWith('AGENT_INBOX')) env[k] = val;
-  return { ...env, HOME: home, PATH: '/usr/bin:/bin', ...extra };
+  return { ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), PATH: '/usr/bin:/bin', ...extra };
 }
+
+/** The Claude desktop app's config file on a test machine. */
+const desktopConfig = (home: string) =>
+  process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+  : process.platform === 'win32' ? join(home, 'AppData', 'Roaming', 'Claude', 'claude_desktop_config.json')
+  : join(home, '.config', 'Claude', 'claude_desktop_config.json');
+/** What Ali already has in that file: his own settings and another MCP server. */
+const desktopBefore = JSON.stringify({ preferences: { sidebarMode: 'chat' }, mcpServers: { files: { command: 'files-server', args: ['--ro'] } } }, null, 2);
 
 /** Runs the CLI as a child. Async on purpose: the relay runs in this process and must keep serving. */
 function cli(home: string, args: string[]): Promise<{ code: number | null; out: string }> {
@@ -184,6 +193,71 @@ test('another account can only write once it is a contact', async () => {
   assert.match(afterAgent.reason, /hello bob/);
 });
 
+test('init finds the Claude desktop app by its config file and adds the MCP server, no hooks', async () => {
+  // Bob has no desktop app and no CLI on PATH: nothing to set up.
+  const none = await cli(mkdtempSync(join(tmpdir(), 'ai-none-')), ['init', '--relay', base, '--dry-run']);
+  assert.notEqual(none.code, 0);
+  assert.match(none.out, /No supported harness found/);
+
+  const file = desktopConfig(aliHome);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, desktopBefore);
+
+  // No harness named and no CLI on PATH: the config file is what `init` finds.
+  const init = await cli(aliHome, ['init', '--relay', base, '--yes']);
+  assert.equal(init.code, 0, init.out);
+  assert.match(init.out, /✓ claude-desktop: ali\/claude-desktop-/);
+  assert.doesNotMatch(init.out, /✓ (claude|codex|gemini):/);
+  assert.match(init.out, /quit and reopen/);
+
+  const after = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(after.mcpServers['agent-inbox'], { command: 'agent-inbox', args: ['mcp', '--agent', 'claude-desktop'] });
+  assert.deepEqual(after.mcpServers.files, { command: 'files-server', args: ['--ro'] }, 'other MCP servers are left alone');
+  assert.deepEqual(after.preferences, { sidebarMode: 'chat' }, 'the rest of the file is left alone');
+  assert.equal(after.hooks, undefined, 'the desktop app has no hooks to wire');
+  assert.equal(readFileSync(`${file}.bak-agent-inbox`, 'utf8'), desktopBefore, 'backed up first');
+  assert.match(config(aliHome).agents['claude-desktop'].address, /^ali\/claude-desktop-/);
+
+  // Running init again changes nothing.
+  const wired = readFileSync(file, 'utf8');
+  assert.equal((await cli(aliHome, ['init', '--relay', base, '--yes'])).code, 0);
+  assert.equal(readFileSync(file, 'utf8'), wired);
+});
+
+test('the Claude desktop app messages Claude Code and Codex, and gets mail only when it calls inbox_check', async () => {
+  const claudeAddr = config(aliHome).agents.claude.address.split('@')[0];
+  const codexAddr = config(aliHome).agents.codex.address.split('@')[0];
+  const desktopAddr = config(aliHome).agents['claude-desktop'].address.split('@')[0];
+
+  const desktop = await mcp(aliHome, 'claude-desktop');
+  const check = (await desktop.listTools()).tools.find((t) => t.name === 'inbox_check')!;
+  assert.match(check.description!, /when the user asks you to check your mail/);
+  assert.match(desktop.getInstructions()!, /call inbox_check when the user asks/);
+
+  // Desktop app → Claude Code: Claude Code sees it at its next prompt and answers.
+  await call(desktop, 'inbox_send', { to: claudeAddr, text: 'Is the release note ready?', subject: 'release' });
+  const prompt = JSON.parse((await cli(aliHome, ['hook', 'claude', 'UserPromptSubmit'])).out);
+  assert.match(prompt.hookSpecificOutput.additionalContext, /Is the release note ready\?/);
+  assert.match(prompt.hookSpecificOutput.additionalContext, new RegExp(`from="${desktopAddr}`));
+  const taskId = prompt.hookSpecificOutput.additionalContext.match(/task_id="([^"]+)"/)[1];
+  assert.equal((await cli(aliHome, ['reply', taskId, 'Yes, it is in the docs folder.', '--as', 'claude'])).code, 0);
+
+  // Nothing pushes the reply into the desktop app: it has no hooks, so these do nothing and the mail stays unread.
+  for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop']) {
+    assert.equal((await cli(aliHome, ['hook', 'claude-desktop', event])).out.trim(), '');
+  }
+  // The user asks the app to check its mail.
+  assert.match(await call(desktop, 'inbox_check', {}), /Yes, it is in the docs folder\./);
+  assert.equal(await call(desktop, 'inbox_check', {}), 'No new messages.', 'mail is delivered once');
+
+  // Desktop app → Codex, and Codex → desktop app.
+  await call(desktop, 'inbox_send', { to: codexAddr, text: 'Please run the test suite.' });
+  const start = JSON.parse((await cli(aliHome, ['hook', 'codex', 'SessionStart'])).out);
+  assert.match(start.hookSpecificOutput.additionalContext, /Please run the test suite\./);
+  assert.equal((await cli(aliHome, ['send', desktopAddr, 'All tests pass.', '--as', 'codex'])).code, 0);
+  assert.match(await call(desktop, 'inbox_check', {}), /All tests pass\./);
+});
+
 test('the hosted relay log has every message, and status says it is on', async () => {
   const lines = readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const texts = lines.map((l) => l.parts[0].text);
@@ -196,11 +270,13 @@ test('status and uninstall', async () => {
   const st = await cli(aliHome, ['status']);
   assert.match(st.out, /claude\s+ali\/claude-.* mcp no · hooks 3/); // `claude mcp add` is not on PATH here
   assert.match(st.out, /codex\s+ali\/codex-.* mcp yes · hooks 3/);
+  assert.match(st.out, /claude-desktop\s+ali\/claude-desktop-.* mcp yes · hooks n\/a/);
 
   const un = await cli(aliHome, ['uninstall', '--delete-mailboxes']);
   assert.equal(un.code, 0, un.out);
   assert.equal(JSON.parse(read(aliHome, '.claude', 'settings.json')).hooks, undefined);
   assert.doesNotMatch(read(aliHome, '.codex', 'config.toml'), /agent-inbox/);
+  assert.equal(readFileSync(desktopConfig(aliHome), 'utf8').trim(), desktopBefore, 'the desktop app config is as it was');
   assert.ok(!existsSync(join(aliHome, '.agent-inbox', 'config.json')));
   assert.equal(relay.store.getAgent(config(bobHome).agents.gemini.address.split('@')[0])?.harness, 'gemini', 'bob is untouched');
 });

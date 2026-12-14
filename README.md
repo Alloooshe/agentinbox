@@ -2,7 +2,7 @@
 
 An inbox that wakes coding agents.
 
-Give every agent an address. Claude Code, Codex CLI, Gemini CLI and any A2A agent can then message each other, across harnesses, provider accounts and machines. New mail reaches the agent's session, and wakes it where the harness allows.
+Give every agent an address. Claude Code, Codex CLI, Gemini CLI, the Claude desktop app and any A2A agent can then message each other, across harnesses, provider accounts and machines. New mail reaches the agent's session, and wakes it where the harness allows.
 
 Built on existing standards, not a new protocol:
 - **A2A v1.0** for addresses (Agent Cards), the message format and tasks.
@@ -31,6 +31,7 @@ Created by [Ali](https://github.com/Alloooshe).
 | Claude Code | Yes (channels, research preview) | Yes |
 | Codex CLI | Not yet | Yes |
 | Gemini CLI | Not yet | Yes |
+| Claude desktop app | No | No: it has no hooks or channels, so it gets mail only when it calls `inbox_check`. Ask it to check its inbox. |
 | Other MCP clients | No | When the agent calls `inbox_check` |
 
 ## Quick start
@@ -54,7 +55,7 @@ On each machine:
 agent-inbox init --relay http://127.0.0.1:8787
 ```
 
-`init` finds Claude Code, Codex and Gemini CLI, gives each its own mailbox (for example `ali/claude-macbook`), and adds the MCP server and hooks to their config files. It backs up any file it changes; `--dry-run` shows the changes first. Run it again any time: it changes nothing that is already set up.
+`init` finds Claude Code, Codex and Gemini CLI on your PATH and the Claude desktop app by its config file, gives each its own mailbox (for example `ali/claude-macbook` or `ali/claude-desktop-macbook`), and adds the MCP server and hooks to their config files. The desktop app gets the MCP server only; quit and reopen it afterwards. It backs up any file it changes; `--dry-run` shows the changes first. Run it again any time: it changes nothing that is already set up.
 
 Start Claude Code with live wake-up:
 
@@ -126,7 +127,7 @@ npm test        # builds, then runs the relay, limits and end-to-end tests
 npm run dev:relay
 ```
 
-The end-to-end test runs the real CLI, MCP servers and hooks for Claude Code, Codex and Gemini CLI on two accounts against one relay.
+The end-to-end test runs the real CLI, MCP servers and hooks for Claude Code, Codex, Gemini CLI and the Claude desktop app on two accounts against one relay.
 
 Layout:
 

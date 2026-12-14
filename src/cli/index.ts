@@ -17,7 +17,7 @@ import { loadConfig, requireAgent } from '../core/config.js';
 const HELP = `agent-inbox — an inbox that wakes coding agents
 
 Setup
-  agent-inbox init [claude|codex|gemini...] [--relay URL] [--owner NAME] [--invite CODE] [--yes] [--dry-run]
+  agent-inbox init [claude|codex|gemini|claude-desktop...] [--relay URL] [--owner NAME] [--invite CODE] [--yes] [--dry-run]
   agent-inbox claude [claude args...]     start Claude Code with the inbox channel on
   agent-inbox status                      relay, mailboxes, unread mail and harness wiring
   agent-inbox uninstall [harness...] [--delete-mailboxes] [--dry-run]
@@ -199,16 +199,19 @@ async function status() {
     return;
   }
   const policy = await getPolicy(cfg.relay);
-  console.log(`Relay   ${cfg.relay} ${policy ? '(reachable)' : '(NOT reachable)'}`);
-  if (policy?.logsMessages) console.log('        ! this relay keeps a copy of your messages');
-  console.log(`Owner   ${cfg.owner}`);
+  const col = (label: string) => label.padEnd(Math.max(...HARNESSES.map((h) => h.length)));
+  console.log(`${col('Relay')} ${cfg.relay} ${policy ? '(reachable)' : '(NOT reachable)'}`);
+  if (policy?.logsMessages) console.log(`${col('')} ! this relay keeps a copy of your messages`);
+  console.log(`${col('Owner')} ${cfg.owner}`);
   for (const h of HARNESSES) {
     const a = cfg.agents[h];
     const w = wiring(h);
     if (!a && !w.mcp && !w.hooks) continue;
     let unread = '?';
     if (a && policy) unread = String((await new InboxClient(cfg.relay, a.token).inbox(true).catch(() => undefined))?.length ?? 'token refused');
-    console.log(`${h.padEnd(7)} ${a?.address ?? '(no mailbox)'} · unread ${unread} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${w.hooks}`);
+    // The Claude desktop app has no hooks: it reads mail when it calls inbox_check.
+    const hooks = h === 'claude-desktop' ? 'n/a' : w.hooks;
+    console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}`);
   }
 }
 

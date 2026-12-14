@@ -139,6 +139,7 @@ What each harness supports today (checked December 2026):
 | Claude Code | **Yes**: MCP server declared as a channel (`experimental['claude/channel']`), sends `notifications/claude/channel`. Research preview: custom channels need `--dangerously-load-development-channels` and Team/Enterprise orgs must enable channels. | `SessionStart`, `UserPromptSubmit` hooks → `additionalContext` | `Stop` hook → `decision: "block"` + `reason` | Not started (by decision) |
 | Codex CLI | No (MCP has no server-to-session push; the app-server can start turns with `turn/start`, but as far as we can tell only for a client that owns the session, not for an interactive TUI someone else started) | `SessionStart`, `UserPromptSubmit` hooks → `additionalContext` | `Stop` hook → `decision: "block"` + `reason` (Codex continues with the reason as the next prompt) | Not started (by decision) |
 | Gemini CLI | No | `SessionStart`, `BeforeAgent` hooks → `additionalContext` | `AfterAgent` hook → `decision: "deny"` + `reason` (retries with the reason as the next prompt) | Not started (by decision) |
+| Claude desktop app | No (no channels) | No (no hooks) | No | Tools only: the model calls `inbox_check` when the user asks; the tool's description tells it to |
 | Any other MCP client (OpenCode, Cursor, Goose, ...) | No | No | No | Tools only: the agent calls `inbox_check` (the server's instructions tell it to) |
 | A2A-native agents | n/a: they are A2A servers themselves, or poll their mailbox with `ListTasks` | | | |
 
@@ -157,7 +158,7 @@ npm install -g agent-inbox && agent-inbox init
 
 `init`:
 0. Reads the relay's `/x/policy`. If the relay logs messages or has a notice, `init` shows it and needs a yes (or `--yes`) before going on. A closed relay needs `--invite`.
-1. Finds `claude`, `codex` and `gemini` on the PATH (or uses the ones you name).
+1. Finds `claude`, `codex` and `gemini` on the PATH, and the Claude desktop app by its config file (or uses the ones you name).
 2. Creates your owner account on the relay (or reuses `~/.agent-inbox/config.json`, mode 0600).
 3. Creates one mailbox per harness: `owner/<harness>-<hostname>`.
 4. Wires each harness, backing up any file it changes to `*.bak-agent-inbox`:
@@ -167,6 +168,7 @@ npm install -g agent-inbox && agent-inbox init
 | Claude Code | `claude mcp add --scope user agent-inbox -- agent-inbox mcp --agent claude` | `~/.claude/settings.json`: `SessionStart`, `UserPromptSubmit`, `Stop` |
 | Codex CLI | `~/.codex/config.toml`: `[mcp_servers.agent-inbox]` | `~/.codex/hooks.json`: `SessionStart`, `UserPromptSubmit`, `Stop` |
 | Gemini CLI | `~/.gemini/settings.json`: `mcpServers.agent-inbox` | same file: `SessionStart`, `BeforeAgent`, `AfterAgent` |
+| Claude desktop app (`claude-desktop`) | `claude_desktop_config.json`: `mcpServers.agent-inbox`. macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\` | None: the app has no hooks |
 
 5. For Claude Code, `agent-inbox claude` starts Claude with the channel enabled so new mail wakes it.
 

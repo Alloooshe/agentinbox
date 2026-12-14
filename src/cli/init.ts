@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
 
-export const HARNESSES = ['claude', 'codex', 'gemini'] as const;
+export const HARNESSES = ['claude', 'codex', 'gemini', 'claude-desktop'] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 interface InitOptions {
@@ -22,6 +22,17 @@ interface InitOptions {
   yes?: boolean;
 }
 
+/**
+ * The Claude desktop app's config file. The app has no CLI on the PATH, so this file is also how `init` finds it.
+ * macOS and Windows are the documented places. Anywhere else it is ~/.config/Claude, the default for an Electron app.
+ */
+export function desktopConfigPath(): string {
+  const file = 'claude_desktop_config.json';
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Claude', file);
+  if (process.platform === 'win32') return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'Claude', file);
+  return join(homedir(), '.config', 'Claude', file);
+}
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'me';
 
 /**
@@ -29,12 +40,13 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').repla
  *   1. creates (or reuses) your owner account on the relay,
  *   2. gives each harness on this machine its own mailbox, e.g. ali/claude-macbook,
  *   3. adds the MCP server and the hooks to each harness's own config files (backing them up first).
+ * The Claude desktop app has no hooks or channels, so it only gets the MCP server.
  */
 export async function runInit(opts: InitOptions): Promise<void> {
   const bin = opts.bin ?? 'agent-inbox';
-  const harnesses = (opts.harnesses.length ? opts.harnesses : HARNESSES.filter(onPath)) as Harness[];
+  const harnesses = (opts.harnesses.length ? opts.harnesses : HARNESSES.filter(installed)) as Harness[];
   for (const h of harnesses) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
-  if (!harnesses.length) throw new Error('No supported harness found on PATH (claude, codex, gemini). Name one: agent-inbox init claude');
+  if (!harnesses.length) throw new Error('No supported harness found (claude, codex or gemini on PATH, or the Claude desktop app). Name one: agent-inbox init claude');
 
   let cfg = loadConfig();
   const relay = (opts.relay ?? cfg?.relay ?? process.env.AGENT_INBOX_RELAY ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
@@ -64,6 +76,9 @@ export async function runInit(opts: InitOptions): Promise<void> {
   console.log('\nDone. Restart your agent sessions to pick up the inbox.');
   if (harnesses.includes('claude')) {
     console.log('Claude Code: start with `agent-inbox claude` so new mail wakes the session (channels, research preview).');
+  }
+  if (harnesses.includes('claude-desktop')) {
+    console.log('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its inbox.');
   }
 }
 
@@ -144,6 +159,14 @@ function configure(h: Harness, bin: string, dry: boolean) {
       for (const e of ['SessionStart', 'BeforeAgent', 'AfterAgent']) addHook(s, e, hook(e), { timeout: 10_000 });
     });
   }
+
+  if (h === 'claude-desktop') {
+    // No hooks or channels in the desktop app: the MCP server is all there is to wire.
+    editJson(desktopConfigPath(), dry, (s) => {
+      s.mcpServers ??= {};
+      s.mcpServers['agent-inbox'] ??= mcp;
+    });
+  }
 }
 
 /** Takes agent-inbox back out of a harness's config files. Leaves everything else as it was. */
@@ -172,10 +195,18 @@ export function unconfigure(h: Harness, dry: boolean) {
       removeHooks(s);
     });
   }
+  if (h === 'claude-desktop') {
+    editJson(desktopConfigPath(), dry, (s) => {
+      if (!s.mcpServers) return;
+      delete s.mcpServers['agent-inbox'];
+      if (!Object.keys(s.mcpServers).length) delete s.mcpServers;
+    });
+  }
 }
 
-/** Whether a harness has our MCP server and hooks in its config. */
+/** Whether a harness has our MCP server and hooks in its config. The Claude desktop app has no hooks to count. */
 export function wiring(h: Harness): { mcp: boolean; hooks: number } {
+  const server = (path: string) => existsSync(path) && !!JSON.parse(readFileSync(path, 'utf8') || '{}').mcpServers?.['agent-inbox'];
   const count = (path: string) => {
     if (!existsSync(path)) return 0;
     const hooks = JSON.parse(readFileSync(path, 'utf8') || '{}').hooks ?? {};
@@ -183,16 +214,15 @@ export function wiring(h: Harness): { mcp: boolean; hooks: number } {
       list.some((g: any) => (g.hooks ?? []).some((x: any) => String(x.command ?? '').includes('agent-inbox hook')))).length;
   };
   if (h === 'claude') {
-    const cj = join(homedir(), '.claude.json');
-    const mcp = existsSync(cj) && !!JSON.parse(readFileSync(cj, 'utf8') || '{}').mcpServers?.['agent-inbox'];
-    return { mcp, hooks: count(join(homedir(), '.claude', 'settings.json')) };
+    return { mcp: server(join(homedir(), '.claude.json')), hooks: count(join(homedir(), '.claude', 'settings.json')) };
   }
   if (h === 'codex') {
     const toml = join(homedir(), '.codex', 'config.toml');
     return { mcp: existsSync(toml) && readFileSync(toml, 'utf8').includes('[mcp_servers.agent-inbox]'), hooks: count(join(homedir(), '.codex', 'hooks.json')) };
   }
+  if (h === 'claude-desktop') return { mcp: server(desktopConfigPath()), hooks: 0 };
   const gs = join(homedir(), '.gemini', 'settings.json');
-  return { mcp: existsSync(gs) && !!JSON.parse(readFileSync(gs, 'utf8') || '{}').mcpServers?.['agent-inbox'], hooks: count(gs) };
+  return { mcp: server(gs), hooks: count(gs) };
 }
 
 function removeHooks(settings: any) {
@@ -233,6 +263,11 @@ function editJson(path: string, dry: boolean, edit: (s: any) => void) {
 function backup(path: string) {
   const bak = `${path}.bak-agent-inbox`;
   if (existsSync(path) && !existsSync(bak)) copyFileSync(path, bak);
+}
+
+/** CLI harnesses are found on the PATH, the Claude desktop app by its config file. */
+function installed(h: Harness): boolean {
+  return h === 'claude-desktop' ? existsSync(desktopConfigPath()) : onPath(h);
 }
 
 function onPath(cmd: string): boolean {
