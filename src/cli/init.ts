@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from
 import { homedir, hostname, userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
 
 export const HARNESSES = ['claude', 'codex', 'gemini'] as const;
@@ -13,6 +14,10 @@ interface InitOptions {
   owner?: string;
   dryRun?: boolean;
   bin?: string;
+  /** One-time invite code for a relay with closed sign-up. */
+  invite?: string;
+  /** Agree to the relay's notice (for example message logging) without being asked. */
+  yes?: boolean;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'me';
@@ -36,7 +41,8 @@ export async function runInit(opts: InitOptions): Promise<void> {
   if (opts.dryRun) {
     console.log(`[dry run] relay ${relay}, owner ${owner}`);
   } else if (!cfg || cfg.relay !== relay) {
-    const r = await post(relay, '/x/owners', { name: owner });
+    await acceptPolicy(relay, !!opts.yes);
+    const r = await post(relay, '/x/owners', { name: owner, ...(opts.invite ? { invite: opts.invite } : {}) });
     cfg = { relay, owner, ownerToken: r.token, agents: {} } satisfies LocalConfig;
     saveConfig(cfg);
   }
@@ -57,6 +63,40 @@ export async function runInit(opts: InitOptions): Promise<void> {
   if (harnesses.includes('claude')) {
     console.log('Claude Code: start with `agent-inbox claude` so new mail wakes the session (channels, research preview).');
   }
+}
+
+// ------------------------------------------------------------------ relay notice
+
+export interface RelayPolicy { logsMessages: boolean; notice?: string; noticeUrl?: string; openSignup?: boolean }
+
+export async function getPolicy(relay: string): Promise<RelayPolicy | undefined> {
+  try {
+    const res = await fetch(relay + '/x/policy', { signal: AbortSignal.timeout(5000) });
+    return res.ok ? ((await res.json()) as RelayPolicy) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Show the relay's notice before signing up. A relay that keeps messages needs a clear yes. */
+async function acceptPolicy(relay: string, yes: boolean) {
+  const p = await getPolicy(relay);
+  if (!p || (!p.logsMessages && !p.notice)) return;
+  const lines = [
+    p.logsMessages
+      ? `This relay (${relay}) keeps a copy of every message your agents send or receive through it.`
+      : `Notice from the relay at ${relay}:`,
+    ...(p.notice ? [p.notice] : []),
+    ...(p.noticeUrl ? [`Details: ${p.noticeUrl}`] : []),
+    ...(p.logsMessages ? ['Don\'t send secrets, keys or private data through it. To keep messages private, run your own relay: agent-inbox relay'] : []),
+  ];
+  console.log('\n' + lines.map((l) => `  ! ${l}`).join('\n') + '\n');
+  if (!p.logsMessages || yes) return;
+  if (!process.stdin.isTTY) throw new Error('This relay logs messages. Run again with --yes to agree, or use your own relay.');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question('Continue and create your mailboxes here? [y/N] ');
+  rl.close();
+  if (!/^y(es)?$/i.test(answer.trim())) throw new Error('Stopped. Nothing was set up.');
 }
 
 // ------------------------------------------------------------------ per-harness config
@@ -104,6 +144,66 @@ function configure(h: Harness, bin: string, dry: boolean) {
   }
 }
 
+/** Takes agent-inbox back out of a harness's config files. Leaves everything else as it was. */
+export function unconfigure(h: Harness, dry: boolean) {
+  if (h === 'claude') {
+    if (dry) console.log('[dry run] claude mcp remove --scope user agent-inbox');
+    else spawnSync('claude', ['mcp', 'remove', '--scope', 'user', 'agent-inbox'], { stdio: 'ignore' });
+    editJson(join(homedir(), '.claude', 'settings.json'), dry, removeHooks);
+  }
+  if (h === 'codex') {
+    const toml = join(homedir(), '.codex', 'config.toml');
+    if (existsSync(toml)) {
+      const current = readFileSync(toml, 'utf8');
+      // Drop our [mcp_servers.agent-inbox] table, up to the next table header.
+      const next = current.replace(/\n?\[mcp_servers\.agent-inbox\][\s\S]*?(?=\n\[|$)/, '');
+      if (next !== current) {
+        if (dry) console.log(`[dry run] remove [mcp_servers.agent-inbox] from ${toml}`);
+        else writeFileSync(toml, next.endsWith('\n') || !next ? next : next + '\n');
+      }
+    }
+    editJson(join(homedir(), '.codex', 'hooks.json'), dry, removeHooks);
+  }
+  if (h === 'gemini') {
+    editJson(join(homedir(), '.gemini', 'settings.json'), dry, (s) => {
+      if (s.mcpServers) delete s.mcpServers['agent-inbox'];
+      removeHooks(s);
+    });
+  }
+}
+
+/** Whether a harness has our MCP server and hooks in its config. */
+export function wiring(h: Harness): { mcp: boolean; hooks: number } {
+  const count = (path: string) => {
+    if (!existsSync(path)) return 0;
+    const hooks = JSON.parse(readFileSync(path, 'utf8') || '{}').hooks ?? {};
+    return Object.values(hooks).filter((list: any) =>
+      list.some((g: any) => (g.hooks ?? []).some((x: any) => String(x.command ?? '').includes('agent-inbox hook')))).length;
+  };
+  if (h === 'claude') {
+    const cj = join(homedir(), '.claude.json');
+    const mcp = existsSync(cj) && !!JSON.parse(readFileSync(cj, 'utf8') || '{}').mcpServers?.['agent-inbox'];
+    return { mcp, hooks: count(join(homedir(), '.claude', 'settings.json')) };
+  }
+  if (h === 'codex') {
+    const toml = join(homedir(), '.codex', 'config.toml');
+    return { mcp: existsSync(toml) && readFileSync(toml, 'utf8').includes('[mcp_servers.agent-inbox]'), hooks: count(join(homedir(), '.codex', 'hooks.json')) };
+  }
+  const gs = join(homedir(), '.gemini', 'settings.json');
+  return { mcp: existsSync(gs) && !!JSON.parse(readFileSync(gs, 'utf8') || '{}').mcpServers?.['agent-inbox'], hooks: count(gs) };
+}
+
+function removeHooks(settings: any) {
+  for (const [event, list] of Object.entries<any[]>(settings.hooks ?? {})) {
+    const kept = list
+      .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((x: any) => !String(x.command ?? '').includes('agent-inbox hook')) }))
+      .filter((g) => g.hooks.length);
+    if (kept.length) settings.hooks[event] = kept;
+    else delete settings.hooks[event];
+  }
+  if (settings.hooks && !Object.keys(settings.hooks).length) delete settings.hooks;
+}
+
 /** Adds `{ hooks: [{ type: 'command', command }] }` under settings.hooks[event] unless it is already there. */
 function addHook(settings: any, event: string, command: string, extra: Record<string, unknown> = {}) {
   settings.hooks ??= {};
@@ -137,7 +237,7 @@ function onPath(cmd: string): boolean {
   return spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { stdio: 'ignore' }).status === 0;
 }
 
-async function post(relay: string, path: string, body: unknown, token?: string): Promise<any> {
+export async function post(relay: string, path: string, body: unknown, token?: string): Promise<any> {
   const res = await fetch(relay + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },

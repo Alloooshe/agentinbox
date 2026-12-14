@@ -77,6 +77,7 @@ export interface AgentExtension {
   uri: string;
   description?: string;
   required?: boolean;
+  params?: Record<string, unknown>;
 }
 
 export interface AgentCard {

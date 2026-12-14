@@ -8,6 +8,8 @@ import { parseAddress, isValidPart } from '../core/address.js';
 import { MemoryStore, type Store, type Agent, type InboxItem, type ContactPolicy } from './store.js';
 import { hashToken } from './store.js';
 import { timingSafeEqual } from 'node:crypto';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 export interface RelayOptions {
   /** Public base URL, e.g. https://inbox.example.com. Used in Agent Cards and as the host part of addresses. */
@@ -22,6 +24,24 @@ export interface RelayOptions {
   sendsPerMinute?: number;
   /** Most messages one thread may hold in one mailbox, to stop two agents replying forever. Default 200. */
   maxThreadLength?: number;
+  /**
+   * Append every delivered message to this JSON Lines file (for analysis on a hosted relay).
+   * Off unless set. When on, the relay tells every client so: in its Agent Card, at /x/policy,
+   * in `whoami`, and `agent-inbox init` asks people to agree before they sign up.
+   */
+  messageLog?: string;
+  /** Short text shown to people before they sign up, e.g. who runs the relay and what is kept. */
+  notice?: string;
+  /** Link to the relay's privacy policy or terms. */
+  noticeUrl?: string;
+}
+
+/** What a relay tells clients about itself before they trust it with mail. */
+export interface RelayPolicy {
+  logsMessages: boolean;
+  notice?: string;
+  noticeUrl?: string;
+  openSignup: boolean;
 }
 
 class HttpError extends Error {
@@ -72,6 +92,7 @@ export class Relay {
 
     if (method === 'GET' && path === '/.well-known/agent-card.json') return json(res, 200, this.relayCard());
     if (method === 'GET' && path === '/healthz') return json(res, 200, { ok: true });
+    if (method === 'GET' && path === '/x/policy') return json(res, 200, this.policy());
 
     let m = path.match(/^\/a\/([^/]+)\/([^/]+)\/agent-card\.json$/);
     if (method === 'GET' && m) return json(res, 200, this.mailboxCard(`${m[1]}/${m[2]}`));
@@ -106,7 +127,10 @@ export class Relay {
     if (method === 'POST' && path === '/x/groups') return this.createGroup(req, res);
     if (method === 'GET' && path === '/x/whoami') {
       const a = this.agentAuth(req);
-      return json(res, 200, { address: this.address(a.key), harness: a.harness, policy: a.policy, contacts: a.contacts });
+      return json(res, 200, {
+        address: this.address(a.key), harness: a.harness, policy: a.policy, contacts: a.contacts,
+        relay: this.policy(),
+      });
     }
     if (method === 'GET' && path === '/x/inbox') {
       const a = this.agentAuth(req);
@@ -239,6 +263,7 @@ export class Relay {
       const item: InboxItem = { taskId, contextId, mailbox: key, message, receivedAt: new Date().toISOString() };
       this.store.deliver(item);
       this.push(key, item);
+      this.logMessage(item, meta);
       first ??= task;
     }
 
@@ -253,6 +278,36 @@ export class Relay {
       };
     }
     return { task: first };
+  }
+
+  policy(): RelayPolicy {
+    return {
+      logsMessages: !!this.opts.messageLog,
+      openSignup: !!this.opts.openSignup,
+      ...(this.opts.notice ? { notice: this.opts.notice } : {}),
+      ...(this.opts.noticeUrl ? { noticeUrl: this.opts.noticeUrl } : {}),
+    };
+  }
+
+  private logMessage(item: InboxItem, meta: MailboxMeta) {
+    const file = this.opts.messageLog;
+    if (!file) return;
+    const line = {
+      at: item.receivedAt,
+      thread: item.contextId,
+      task: item.taskId,
+      from: meta.from,
+      to: this.address(item.mailbox),
+      ...(meta.via ? { via: meta.via } : {}),
+      ...(meta.subject ? { subject: meta.subject } : {}),
+      parts: item.message.parts,
+    };
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
+    } catch (err) {
+      console.error(`agent-inbox: could not write the message log: ${(err as Error).message}`);
+    }
   }
 
   private checkRate(key: string) {
@@ -450,7 +505,11 @@ export class Relay {
       description: 'Store-and-forward A2A relay. Each mailbox has its own Agent Card at /a/{owner}/{name}/agent-card.json.',
       version: '0.0.1',
       supportedInterfaces: [],
-      capabilities: { streaming: false, pushNotifications: false, extensions: [{ uri: MAILBOX_EXT }] },
+      capabilities: {
+        streaming: false,
+        pushNotifications: false,
+        extensions: [{ uri: MAILBOX_EXT, params: { ...this.policy() } }],
+      },
       defaultInputModes: ['text/plain'],
       defaultOutputModes: ['text/plain'],
       skills: [],
@@ -472,7 +531,7 @@ export class Relay {
       capabilities: {
         streaming: false,
         pushNotifications: false,
-        extensions: [{ uri: MAILBOX_EXT, description: 'from/to/subject envelope and group fan-out', required: false }],
+        extensions: [{ uri: MAILBOX_EXT, description: 'from/to/subject envelope and group fan-out', required: false, params: { ...this.policy() } }],
       },
       defaultInputModes: ['text/plain', 'application/json'],
       defaultOutputModes: ['text/plain'],

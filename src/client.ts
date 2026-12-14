@@ -120,7 +120,9 @@ export function formatForAgent(items: InboxItem[]): string {
       meta?.subject ? `subject="${meta.subject.replace(/"/g, "'")}"` : '',
       meta?.expectReply === false ? 'reply_expected="false"' : '',
     ].filter(Boolean).join(' ');
-    return `<agent-message ${attrs}>\n${textOf(i.message)}\n</agent-message>`;
+    // A message must not be able to close its own fence and pose as text from outside it.
+    const body = textOf(i.message).replace(/<\/?agent-message/gi, (t) => t.replace('<', '&lt;'));
+    return `<agent-message ${attrs}>\n${body}\n</agent-message>`;
   });
   return [
     `You have ${items.length} new message(s) in your agent inbox.`,

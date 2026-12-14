@@ -4,16 +4,28 @@ import { spawn } from 'node:child_process';
 import { Relay } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
-import { runInit } from './init.js';
+import { runInit, unconfigure, wiring, getPolicy, post, HARNESSES, type Harness } from './init.js';
+import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { MemoryStore, SqliteStore } from '../relay/store.js';
+import { CONFIG_DIR, CONFIG_PATH, saveConfig } from '../core/config.js';
 import { InboxClient, formatForAgent } from '../client.js';
 import { loadConfig, requireAgent } from '../core/config.js';
 
 const HELP = `agent-inbox — an inbox that wakes coding agents
 
 Setup
-  agent-inbox init [claude|codex|gemini...] [--relay URL] [--owner NAME] [--dry-run]
-  agent-inbox relay [--port 8787] [--host 127.0.0.1] [--public-url URL] [--closed]
+  agent-inbox init [claude|codex|gemini...] [--relay URL] [--owner NAME] [--invite CODE] [--yes] [--dry-run]
   agent-inbox claude [claude args...]     start Claude Code with the inbox channel on
+  agent-inbox status                      relay, mailboxes, unread mail and harness wiring
+  agent-inbox uninstall [harness...] [--delete-mailboxes] [--dry-run]
+  agent-inbox rotate <harness>            new token for that mailbox (the old one stops working)
+
+Running a relay
+  agent-inbox relay [--port 8787] [--host 127.0.0.1] [--public-url URL]
+                    [--data FILE | --memory] [--closed --admin-token T]
+                    [--log-messages FILE] [--notice TEXT] [--notice-url URL]
+  agent-inbox invite --relay URL --admin-token T     one-time sign-up code for a closed relay
 
 Messages (--as picks the mailbox when you have several)
   agent-inbox send <to> <text> [--as claude] [--subject S] [--thread ID]
@@ -41,23 +53,88 @@ async function main() {
       port: { type: 'string' }, host: { type: 'string' }, 'public-url': { type: 'string' }, closed: { type: 'boolean' },
       subject: { type: 'string' }, thread: { type: 'string' }, 'dry-run': { type: 'boolean' }, bin: { type: 'string' },
       policy: { type: 'string' }, add: { type: 'string', multiple: true }, remove: { type: 'string', multiple: true },
+      data: { type: 'string' }, memory: { type: 'boolean' }, 'admin-token': { type: 'string' },
+      'log-messages': { type: 'string' }, notice: { type: 'string' }, 'notice-url': { type: 'string' },
+      invite: { type: 'string' }, yes: { type: 'boolean' }, 'delete-mailboxes': { type: 'boolean' },
     },
   });
   const v = values as Record<string, any>;
 
   switch (cmd) {
     case 'relay': {
-      const port = Number(v.port ?? process.env.PORT ?? 8787);
-      const host = v.host ?? '127.0.0.1';
-      const publicUrl = v['public-url'] ?? `http://${host}:${port}`;
-      const relay = new Relay({ publicUrl, openSignup: !v.closed });
+      const env = process.env;
+      const port = Number(v.port ?? env.PORT ?? 8787);
+      const host = v.host ?? env.AGENT_INBOX_HOST ?? '127.0.0.1';
+      const publicUrl = v['public-url'] ?? env.AGENT_INBOX_PUBLIC_URL ?? `http://${host}:${port}`;
+      const memory = v.memory || env.AGENT_INBOX_MEMORY === '1';
+      const data = v.data ?? env.AGENT_INBOX_DATA ?? join(CONFIG_DIR, 'relay.db');
+      const closed = v.closed || env.AGENT_INBOX_CLOSED === '1';
+      const adminToken = v['admin-token'] ?? env.AGENT_INBOX_ADMIN_TOKEN;
+      if (closed && !adminToken) throw new Error('A closed relay needs --admin-token (or AGENT_INBOX_ADMIN_TOKEN) so you can create invites.');
+      const messageLog = v['log-messages'] ?? env.AGENT_INBOX_MESSAGE_LOG;
+      const relay = new Relay({
+        publicUrl,
+        store: memory ? new MemoryStore() : new SqliteStore(data),
+        openSignup: !closed,
+        adminToken,
+        messageLog,
+        notice: v.notice ?? env.AGENT_INBOX_NOTICE,
+        noticeUrl: v['notice-url'] ?? env.AGENT_INBOX_NOTICE_URL,
+      });
       await relay.listen(port, host);
       console.log(`agent-inbox relay on http://${host}:${port} (public ${publicUrl})`);
-      console.log('Storage is in memory in this version: mailboxes are lost when the relay stops.');
+      console.log(memory ? 'Storage: in memory, lost when the relay stops.' : `Storage: ${data}`);
+      console.log(closed ? 'Sign-up: closed, invites only.' : 'Sign-up: open. Use --closed on a public address.');
+      if (messageLog) console.log(`Message log: ON, writing every message to ${messageLog}. Clients are told before they sign up.`);
       return;
     }
     case 'init':
-      return runInit({ harnesses: positionals, relay: v.relay, owner: v.owner, dryRun: v['dry-run'], bin: v.bin });
+      return runInit({
+        harnesses: positionals, relay: v.relay, owner: v.owner, dryRun: v['dry-run'], bin: v.bin, invite: v.invite, yes: v.yes,
+      });
+    case 'invite': {
+      const relay = (v.relay ?? process.env.AGENT_INBOX_RELAY ?? loadConfig()?.relay ?? '').replace(/\/$/, '');
+      const token = v['admin-token'] ?? process.env.AGENT_INBOX_ADMIN_TOKEN;
+      if (!relay || !token) throw new Error('Usage: agent-inbox invite --relay URL --admin-token T');
+      const r = await post(relay, '/x/invites', {}, token);
+      console.log(`Invite (works once): ${r.invite}\nThey run: agent-inbox init --relay ${relay} --invite ${r.invite}`);
+      return;
+    }
+    case 'rotate': {
+      const cfg = mustConfig();
+      const [h] = positionals;
+      const a = h ? cfg.agents[h] : undefined;
+      if (!h || !a) throw new Error(`Usage: agent-inbox rotate <${Object.keys(cfg.agents).join('|') || 'harness'}>`);
+      const name = a.address.split('@')[0]!.split('/')[1]!;
+      const r = await post(cfg.relay, `/x/agents/${name}/rotate`, {}, cfg.ownerToken);
+      cfg.agents[h] = { address: r.address, token: r.token };
+      saveConfig(cfg);
+      console.log(`New token saved for ${r.address}. Restart that harness's sessions.`);
+      return;
+    }
+    case 'status':
+      return status();
+    case 'uninstall': {
+      const cfg = loadConfig();
+      const targets = (positionals.length ? positionals : HARNESSES.filter((h) => !cfg || cfg.agents[h] || wiring(h).mcp || wiring(h).hooks)) as Harness[];
+      for (const h of targets) {
+        if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}"`);
+        unconfigure(h, !!v['dry-run']);
+        if (cfg?.agents[h] && v['delete-mailboxes'] && !v['dry-run']) {
+          const name = cfg.agents[h]!.address.split('@')[0]!.split('/')[1]!;
+          await fetch(`${cfg.relay}/x/agents/${name}`, { method: 'DELETE', headers: { Authorization: `Bearer ${cfg.ownerToken}` } });
+          delete cfg.agents[h];
+        }
+        console.log(`✓ removed agent-inbox from ${h}`);
+      }
+      // Without --delete-mailboxes the config stays, so a later `init` reuses the same addresses.
+      if (cfg && v['delete-mailboxes'] && !v['dry-run']) {
+        if (Object.keys(cfg.agents).length) saveConfig(cfg);
+        else rmSync(CONFIG_PATH, { force: true });
+      }
+      console.log(v['delete-mailboxes'] ? 'Mailboxes deleted on the relay.' : `Your mailboxes still exist on ${cfg?.relay ?? 'the relay'}. Add --delete-mailboxes to delete them too.`);
+      return;
+    }
     case 'mcp':
       return runMcpServer(v.agent ?? process.env.AGENT_INBOX_AGENT ?? 'claude');
     case 'hook':
@@ -109,6 +186,26 @@ async function main() {
     }
     default:
       console.log(HELP);
+  }
+}
+
+async function status() {
+  const cfg = loadConfig();
+  if (!cfg) {
+    console.log('Not set up on this machine. Run `agent-inbox init`.');
+    return;
+  }
+  const policy = await getPolicy(cfg.relay);
+  console.log(`Relay   ${cfg.relay} ${policy ? '(reachable)' : '(NOT reachable)'}`);
+  if (policy?.logsMessages) console.log('        ! this relay keeps a copy of your messages');
+  console.log(`Owner   ${cfg.owner}`);
+  for (const h of HARNESSES) {
+    const a = cfg.agents[h];
+    const w = wiring(h);
+    if (!a && !w.mcp && !w.hooks) continue;
+    let unread = '?';
+    if (a && policy) unread = String((await new InboxClient(cfg.relay, a.token).inbox(true).catch(() => undefined))?.length ?? 'token refused');
+    console.log(`${h.padEnd(7)} ${a?.address ?? '(no mailbox)'} · unread ${unread} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${w.hooks}`);
   }
 }
 
