@@ -1,0 +1,445 @@
+import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import {
+  A2A_VERSION, MAILBOX_EXT, JsonRpcErrors,
+  type AgentCard, type Message, type Task, type JsonRpcRequest, type MailboxMeta, mailboxMeta,
+} from '../core/a2a.js';
+import { parseAddress, isValidPart } from '../core/address.js';
+import { MemoryStore, type Store, type Agent, type InboxItem, type ContactPolicy } from './store.js';
+
+export interface RelayOptions {
+  /** Public base URL, e.g. https://inbox.example.com. Used in Agent Cards and as the host part of addresses. */
+  publicUrl: string;
+  store?: Store;
+  /** Let anyone create an owner account. Fine on localhost or a private network; turn off for a public relay. */
+  openSignup?: boolean;
+  maxBodyBytes?: number;
+}
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+/**
+ * The relay is a store-and-forward A2A server. Every mailbox is an A2A agent with its own Agent Card,
+ * so any A2A client can send to it. Harness agents read their mailbox through the mailbox extension
+ * endpoints under /x/ (inbox list, live stream, mark read, reply).
+ */
+export class Relay {
+  readonly store: Store;
+  private readonly host: string;
+  private readonly subscribers = new Map<string, Set<ServerResponse>>();
+  private heartbeat?: NodeJS.Timeout;
+
+  constructor(private readonly opts: RelayOptions) {
+    this.store = opts.store ?? new MemoryStore();
+    this.host = new URL(opts.publicUrl).host;
+  }
+
+  listen(port: number, hostname = '127.0.0.1'): Promise<Server> {
+    const server = createServer((req, res) => {
+      this.handle(req, res).catch((err) => {
+        const status = err instanceof HttpError ? err.status : 500;
+        if (status === 500) console.error(err);
+        if (!res.headersSent) json(res, status, { error: err.message ?? 'Internal error' });
+        else res.end();
+      });
+    });
+    this.heartbeat = setInterval(() => this.broadcastRaw(': ping\n\n'), 25_000);
+    server.on('close', () => clearInterval(this.heartbeat));
+    return new Promise((resolve) => server.listen(port, hostname, () => resolve(server)));
+  }
+
+  address(key: string): string {
+    return `${key}@${this.host}`;
+  }
+
+  // ---------------------------------------------------------------- routing
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://relay');
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    const method = req.method ?? 'GET';
+
+    if (method === 'GET' && path === '/.well-known/agent-card.json') return json(res, 200, this.relayCard());
+
+    let m = path.match(/^\/a\/([^/]+)\/([^/]+)\/agent-card\.json$/);
+    if (method === 'GET' && m) return json(res, 200, this.mailboxCard(`${m[1]}/${m[2]}`));
+
+    m = path.match(/^\/a\/([^/]+)\/([^/]+)$/);
+    if (method === 'POST' && m) return this.handleJsonRpc(`${m[1]}/${m[2]}`, req, res);
+
+    if (method === 'POST' && path === '/x/owners') return this.createOwner(req, res);
+    if (method === 'POST' && path === '/x/agents') return this.createAgent(req, res);
+    if (method === 'POST' && path === '/x/contacts') return this.setContacts(req, res);
+    if (method === 'POST' && path === '/x/groups') return this.createGroup(req, res);
+    if (method === 'GET' && path === '/x/whoami') {
+      const a = this.agentAuth(req);
+      return json(res, 200, { address: this.address(a.key), harness: a.harness, policy: a.policy, contacts: a.contacts });
+    }
+    if (method === 'GET' && path === '/x/inbox') {
+      const a = this.agentAuth(req);
+      return json(res, 200, { items: this.store.inbox(a.key, url.searchParams.get('unread') === '1') });
+    }
+    if (method === 'GET' && path === '/x/inbox/stream') return this.stream(req, res);
+
+    m = path.match(/^\/x\/inbox\/([^/]+)\/read$/);
+    if (method === 'POST' && m) {
+      const a = this.agentAuth(req);
+      return json(res, 200, { ok: this.store.markRead(a.key, m[1]!) });
+    }
+
+    m = path.match(/^\/x\/tasks\/([^/]+)\/reply$/);
+    if (method === 'POST' && m) return this.reply(m[1]!, req, res);
+
+    throw new HttpError(404, 'Not found');
+  }
+
+  // ---------------------------------------------------------------- A2A JSON-RPC
+
+  private async handleJsonRpc(recipientKey: string, req: IncomingMessage, res: ServerResponse) {
+    let rpc: JsonRpcRequest;
+    try {
+      rpc = (await readJson(req, this.opts.maxBodyBytes)) as JsonRpcRequest;
+    } catch {
+      return json(res, 200, { jsonrpc: '2.0', id: null, error: JsonRpcErrors.parse });
+    }
+    const id = rpc?.id ?? null;
+    const fail = (error: { code: number; message: string }, data?: unknown) =>
+      json(res, 200, { jsonrpc: '2.0', id, error: data ? { ...error, data } : error });
+    const ok = (result: unknown) => json(res, 200, { jsonrpc: '2.0', id, result });
+
+    if (rpc?.jsonrpc !== '2.0' || typeof rpc.method !== 'string') return fail(JsonRpcErrors.invalidRequest);
+
+    // v0: only agents registered on this relay can send. Cross-relay senders are on the roadmap (signed requests).
+    const sender = this.tryAgentAuth(req);
+    if (!sender) return fail(JsonRpcErrors.unauthorized, 'Send a bearer token for a mailbox on this relay.');
+
+    switch (rpc.method) {
+      case 'SendMessage': {
+        const msg = rpc.params?.message as Message | undefined;
+        if (!msg || !Array.isArray(msg.parts) || msg.parts.length === 0) return fail(JsonRpcErrors.invalidParams, 'params.message.parts is required');
+        try {
+          return ok(this.send(sender, recipientKey, msg));
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 403) return fail(JsonRpcErrors.unauthorized, e.message);
+          if (e instanceof HttpError && e.status === 404) return fail(JsonRpcErrors.invalidParams, e.message);
+          throw e;
+        }
+      }
+      case 'GetTask': {
+        const task = this.store.getTask(recipientKey, String(rpc.params?.id ?? ''));
+        if (!task || !this.canSeeTask(sender, recipientKey, task)) return fail(JsonRpcErrors.taskNotFound);
+        return ok(task);
+      }
+      case 'ListTasks': {
+        const tasks = this.store
+          .listTasks(recipientKey, rpc.params?.contextId)
+          .filter((t) => this.canSeeTask(sender, recipientKey, t));
+        return ok({ tasks });
+      }
+      case 'SendStreamingMessage':
+      case 'SubscribeToTask':
+      case 'CreateTaskPushNotificationConfig':
+        // TODO(roadmap): SSE task updates and A2A push notifications for A2A-native senders.
+        return fail(JsonRpcErrors.unsupported, `${rpc.method} is not implemented yet`);
+      default:
+        return fail(JsonRpcErrors.methodNotFound);
+    }
+  }
+
+  /** Core delivery: one task per recipient mailbox, same contextId for the whole thread. */
+  send(sender: Agent, toKey: string, input: Message, opts: { isReply?: boolean } = {}): { task: Task } | { message: Message } {
+    const group = this.store.getGroup(toKey);
+    const recipients = group ? group.members.filter((k) => k !== sender.key) : [toKey];
+
+    if (group) {
+      if (!group.members.includes(sender.key) && group.owner !== sender.owner) {
+        throw new HttpError(403, `You are not a member of ${toKey}`);
+      }
+    } else {
+      const target = this.store.getAgent(toKey);
+      if (!target) throw new HttpError(404, `No mailbox at ${toKey}`);
+      // A reply to someone who wrote to you is always allowed; anything else follows the recipient's policy.
+      if (!opts.isReply && !this.allowed(sender, target)) throw new HttpError(403, `${toKey} does not accept messages from ${sender.key}`);
+    }
+
+    const contextId = input.contextId ?? randomUUID();
+    const prior = mailboxMeta(input);
+    let first: Task | undefined;
+
+    for (const key of recipients) {
+      const meta: MailboxMeta = {
+        from: this.address(sender.key), // never trust a client-supplied sender
+        to: [this.address(toKey)],
+        subject: prior?.subject,
+        expectReply: prior?.expectReply ?? true,
+        ...(group ? { via: this.address(toKey) } : {}),
+      };
+      const taskId = randomUUID();
+      const message: Message = {
+        messageId: input.messageId ?? randomUUID(),
+        contextId,
+        taskId,
+        role: 'ROLE_USER',
+        parts: input.parts,
+        referenceTaskIds: input.referenceTaskIds,
+        extensions: [MAILBOX_EXT],
+        metadata: { ...(input.metadata ?? {}), [MAILBOX_EXT]: meta },
+      };
+      const task: Task = {
+        id: taskId,
+        contextId,
+        status: {
+          state: meta.expectReply === false ? 'TASK_STATE_COMPLETED' : 'TASK_STATE_SUBMITTED',
+          timestamp: new Date().toISOString(),
+        },
+        history: [message],
+      };
+      this.store.putTask(key, task);
+      const item: InboxItem = { taskId, contextId, mailbox: key, message, receivedAt: new Date().toISOString() };
+      this.store.deliver(item);
+      this.push(key, item);
+      first ??= task;
+    }
+
+    if (group || !first) {
+      return {
+        message: {
+          messageId: randomUUID(),
+          contextId,
+          role: 'ROLE_AGENT',
+          parts: [{ data: { delivered: recipients.map((k) => this.address(k)) } }],
+        },
+      };
+    }
+    return { task: first };
+  }
+
+  private allowed(sender: Agent, target: Agent): boolean {
+    if (sender.owner === target.owner) return true; // your own agents can always talk to each other
+    if (target.policy === 'open') return true;
+    if (target.policy === 'contacts') {
+      return target.contacts.includes(sender.key) || target.contacts.includes(`${sender.owner}/*`);
+    }
+    return false;
+  }
+
+  private canSeeTask(requester: Agent, mailbox: string, task: Task): boolean {
+    if (requester.key === mailbox) return true;
+    const first = task.history?.[0];
+    return !!first && mailboxMeta(first)?.from === this.address(requester.key);
+  }
+
+  // ---------------------------------------------------------------- mailbox extension (/x/)
+
+  private async reply(taskId: string, req: IncomingMessage, res: ServerResponse) {
+    const me = this.agentAuth(req);
+    const body = (await readJson(req, this.opts.maxBodyBytes)) as { text?: string; done?: boolean };
+    if (!body.text) throw new HttpError(400, 'text is required');
+    const task = this.store.getTask(me.key, taskId);
+    if (!task) throw new HttpError(404, 'No such task in your mailbox');
+
+    const original = task.history?.[0];
+    const from = original ? mailboxMeta(original)?.from : undefined;
+    const replyMsg: Message = {
+      messageId: randomUUID(),
+      contextId: task.contextId,
+      taskId: task.id,
+      role: 'ROLE_AGENT',
+      parts: [{ text: body.text }],
+      extensions: [MAILBOX_EXT],
+      metadata: { [MAILBOX_EXT]: { from: this.address(me.key), to: from ? [from] : [] } satisfies MailboxMeta },
+    };
+    task.history = [...(task.history ?? []), replyMsg];
+    task.status = {
+      state: body.done === false ? 'TASK_STATE_WORKING' : 'TASK_STATE_COMPLETED',
+      message: replyMsg,
+      timestamp: new Date().toISOString(),
+    };
+    this.store.putTask(me.key, task);
+    this.store.markRead(me.key, task.id);
+
+    // If the sender is a mailbox on this relay, the reply also lands in their inbox, in the same thread.
+    let deliveredTo: string | undefined;
+    if (from) {
+      const addr = parseAddress(from);
+      const key = `${addr.owner}/${addr.name}`;
+      if (addr.host === this.host && this.store.getAgent(key)) {
+        this.send(me, key, {
+          messageId: randomUUID(),
+          contextId: task.contextId,
+          role: 'ROLE_USER',
+          parts: [{ text: body.text }],
+          referenceTaskIds: [task.id],
+          metadata: { [MAILBOX_EXT]: { from: '', to: [], expectReply: false } },
+        }, { isReply: true });
+        deliveredTo = from;
+      }
+      // TODO(roadmap): remote senders get the reply through GetTask, SubscribeToTask or push notifications.
+    }
+    return json(res, 200, { task, deliveredTo });
+  }
+
+  private stream(req: IncomingMessage, res: ServerResponse) {
+    const me = this.agentAuth(req);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.write(': connected\n\n');
+    let set = this.subscribers.get(me.key);
+    if (!set) this.subscribers.set(me.key, (set = new Set()));
+    set.add(res);
+    req.on('close', () => set!.delete(res));
+  }
+
+  private push(mailbox: string, item: InboxItem) {
+    const data = `event: message\ndata: ${JSON.stringify(item)}\n\n`;
+    for (const res of this.subscribers.get(mailbox) ?? []) res.write(data);
+  }
+
+  private broadcastRaw(chunk: string) {
+    for (const set of this.subscribers.values()) for (const res of set) res.write(chunk);
+  }
+
+  // ---------------------------------------------------------------- accounts
+
+  private async createOwner(req: IncomingMessage, res: ServerResponse) {
+    if (!this.opts.openSignup) throw new HttpError(403, 'Sign-up is closed on this relay. Ask its admin for an invite.');
+    const { name } = (await readJson(req)) as { name?: string };
+    if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
+    if (this.store.getOwner(name)) throw new HttpError(409, `Owner "${name}" already exists`);
+    const { token } = this.store.createOwner(name);
+    return json(res, 201, { owner: name, token });
+  }
+
+  private async createAgent(req: IncomingMessage, res: ServerResponse) {
+    const owner = this.ownerAuth(req);
+    const { name, harness } = (await readJson(req)) as { name?: string; harness?: string };
+    if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
+    try {
+      const { agent, token } = this.store.createAgent(owner.name, name, harness ?? 'other');
+      return json(res, 201, { address: this.address(agent.key), token });
+    } catch (e) {
+      throw new HttpError(409, (e as Error).message);
+    }
+  }
+
+  private async setContacts(req: IncomingMessage, res: ServerResponse) {
+    const owner = this.ownerAuth(req);
+    const body = (await readJson(req)) as { agent: string; policy?: ContactPolicy; add?: string[]; remove?: string[] };
+    const agent = this.store.getAgent(`${owner.name}/${body.agent}`);
+    if (!agent) throw new HttpError(404, `No agent ${owner.name}/${body.agent}`);
+    if (body.policy) agent.policy = body.policy;
+    const norm = (s: string) => (s.endsWith('/*') ? s : `${parseAddress(s).owner}/${parseAddress(s).name}`);
+    for (const c of body.add ?? []) if (!agent.contacts.includes(norm(c))) agent.contacts.push(norm(c));
+    agent.contacts = agent.contacts.filter((c) => !(body.remove ?? []).map(norm).includes(c));
+    this.store.updateAgent(agent);
+    return json(res, 200, { address: this.address(agent.key), policy: agent.policy, contacts: agent.contacts });
+  }
+
+  private async createGroup(req: IncomingMessage, res: ServerResponse) {
+    const owner = this.ownerAuth(req);
+    const { name, members } = (await readJson(req)) as { name?: string; members?: string[] };
+    if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
+    const keys = (members ?? []).map((m) => {
+      const a = parseAddress(m);
+      return `${a.owner}/${a.name}`;
+    });
+    for (const k of keys) if (!this.store.getAgent(k)) throw new HttpError(404, `No mailbox at ${k}`);
+    // TODO(roadmap): members from other owners should accept an invite before they receive group messages.
+    const key = `${owner.name}/${name}`;
+    this.store.putGroup({ key, owner: owner.name, name, members: keys });
+    return json(res, 201, { address: this.address(key), members: keys.map((k) => this.address(k)) });
+  }
+
+  // ---------------------------------------------------------------- auth + cards
+
+  private bearer(req: IncomingMessage): string | undefined {
+    const h = req.headers.authorization;
+    return h?.startsWith('Bearer ') ? h.slice(7).trim() : undefined;
+  }
+
+  private tryAgentAuth(req: IncomingMessage): Agent | undefined {
+    const t = this.bearer(req);
+    return t ? this.store.agentByToken(t) : undefined;
+  }
+
+  private agentAuth(req: IncomingMessage): Agent {
+    const a = this.tryAgentAuth(req);
+    if (!a) throw new HttpError(401, 'Missing or unknown agent token');
+    return a;
+  }
+
+  private ownerAuth(req: IncomingMessage) {
+    const t = this.bearer(req);
+    const o = t ? this.store.ownerByToken(t) : undefined;
+    if (!o) throw new HttpError(401, 'Missing or unknown owner token');
+    return o;
+  }
+
+  private relayCard(): AgentCard {
+    return {
+      name: `agent-inbox relay (${this.host})`,
+      description: 'Store-and-forward A2A relay. Each mailbox has its own Agent Card at /a/{owner}/{name}/agent-card.json.',
+      version: '0.0.1',
+      supportedInterfaces: [],
+      capabilities: { streaming: false, pushNotifications: false, extensions: [{ uri: MAILBOX_EXT }] },
+      defaultInputModes: ['text/plain'],
+      defaultOutputModes: ['text/plain'],
+      skills: [],
+    };
+  }
+
+  private mailboxCard(key: string): AgentCard {
+    const agent = this.store.getAgent(key);
+    const group = agent ? undefined : this.store.getGroup(key);
+    if (!agent && !group) throw new HttpError(404, `No mailbox at ${key}`);
+    const base = this.opts.publicUrl.replace(/\/$/, '');
+    return {
+      name: this.address(key),
+      description: agent
+        ? `Inbox of ${this.address(key)} (${agent.harness}). Messages are queued and delivered to the agent's next or current session.`
+        : `Group thread ${this.address(key)} with ${group!.members.length} members.`,
+      version: '0.0.1',
+      supportedInterfaces: [{ url: `${base}/a/${key}`, protocolBinding: 'JSONRPC', protocolVersion: A2A_VERSION }],
+      capabilities: {
+        streaming: false,
+        pushNotifications: false,
+        extensions: [{ uri: MAILBOX_EXT, description: 'from/to/subject envelope and group fan-out', required: false }],
+      },
+      defaultInputModes: ['text/plain', 'application/json'],
+      defaultOutputModes: ['text/plain'],
+      skills: [{ id: 'inbox', name: 'Inbox', description: 'Leave a message for this agent.', tags: ['mailbox'] }],
+      securitySchemes: { bearer: { httpAuthSecurityScheme: { scheme: 'bearer' } } },
+      securityRequirements: [{ bearer: [] }],
+    };
+  }
+}
+
+// -------------------------------------------------------------------- helpers
+
+function json(res: ServerResponse, status: number, body: unknown) {
+  const s = JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'A2A-Version': A2A_VERSION });
+  res.end(s);
+}
+
+async function readJson(req: IncomingMessage, max = 256 * 1024): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > max) throw new HttpError(413, 'Body too large');
+    chunks.push(c as Buffer);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, 'Body is not valid JSON');
+  }
+}

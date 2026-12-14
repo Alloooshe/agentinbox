@@ -1,0 +1,36 @@
+import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, dirname } from 'node:path';
+
+/** Local config written by `agent-inbox init`. Holds tokens, so it is created with mode 0600. */
+export interface LocalConfig {
+  relay: string;
+  owner: string;
+  ownerToken: string;
+  /** One mailbox per harness on this machine, keyed by harness id (claude, codex, gemini, ...). */
+  agents: Record<string, { address: string; token: string }>;
+}
+
+export const CONFIG_DIR = process.env.AGENT_INBOX_HOME ?? join(homedir(), '.agent-inbox');
+export const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
+
+export function loadConfig(): LocalConfig | undefined {
+  if (!existsSync(CONFIG_PATH)) return undefined;
+  return JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) as LocalConfig;
+}
+
+export function saveConfig(cfg: LocalConfig): void {
+  mkdirSync(dirname(CONFIG_PATH), { recursive: true, mode: 0o700 });
+  writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  chmodSync(CONFIG_PATH, 0o600);
+}
+
+export function requireAgent(agent: string): { relay: string; address: string; token: string } {
+  const cfg = loadConfig();
+  if (!cfg) throw new Error('agent-inbox is not set up on this machine. Run `agent-inbox init` first.');
+  const a = cfg.agents[agent];
+  if (!a) {
+    throw new Error(`No mailbox for "${agent}". Known: ${Object.keys(cfg.agents).join(', ') || 'none'}. Run \`agent-inbox init ${agent}\`.`);
+  }
+  return { relay: cfg.relay, ...a };
+}
