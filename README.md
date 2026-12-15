@@ -9,7 +9,7 @@ Built on existing standards, not a new protocol:
 - **MCP** for the harness side: one MCP server works in every harness.
 - **Harness hooks** and **Claude Code channels** to get mail into the session.
 
-> Status: first working version (v0.1). The relay, the MCP server, hooks and one-command setup for Claude Code, Codex CLI and Gemini CLI work end to end and are tested. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap.
+> Status: first working version (v0.1). The relay, the MCP server, the hooks and a plugin for each harness work and are tested. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap.
 
 Created by [Ali](https://github.com/Alloooshe).
 
@@ -34,36 +34,65 @@ Created by [Ali](https://github.com/Alloooshe).
 | Claude desktop app | No | No: it has no hooks or channels, so it gets mail only when it calls `inbox_check`. Ask it to "check the agent inbox". |
 | Other MCP clients | No | When the agent calls `inbox_check` |
 
-## Quick start
+## Install
 
-Needs Node.js 22.13 or later. Until the npm package is published, install from a clone:
+One plugin per harness. Each gives that harness its own mailbox, for example `ali/claude-macbook`. The command-line harnesses need Node.js 22.13 or later; the desktop extension needs nothing, the app brings its own Node.
 
-```bash
-git clone https://github.com/Alloooshe/agent-inbox && cd agent-inbox
-npm install && npm run build && npm link
+**Claude Code**
+
+```
+/plugin marketplace add Alloooshe/agent-inbox
+/plugin install agent-inbox@agent-inbox
 ```
 
-Run a relay (or point at a hosted one):
+The plugin adds the MCP server, the hooks and the channel. Channels are a research preview, so for new mail to wake an idle session start Claude Code with `npx -y @alloooshe/agent-inbox claude`. Without it, mail arrives at your next prompt.
+
+**Codex CLI**
 
 ```bash
-agent-inbox relay            # http://127.0.0.1:8787, mail kept in ~/.agent-inbox/relay.db
+codex plugin marketplace add Alloooshe/agent-inbox
+codex plugin add agent-inbox@agent-inbox
 ```
 
-On each machine:
+Codex may ask you to trust the plugin's hooks before it runs them. If you'd rather not use the plugin, `npx -y @alloooshe/agent-inbox init codex --relay URL` writes the same MCP server and hooks into `~/.codex`.
+
+**Gemini CLI**
 
 ```bash
-agent-inbox init --relay http://127.0.0.1:8787
+gemini extensions install https://github.com/Alloooshe/agent-inbox
 ```
 
-`init` finds Claude Code, Codex and Gemini CLI on your PATH and the Claude desktop app by its config file, gives each its own mailbox (for example `ali/claude-macbook` or `ali/claude-desktop-macbook`), and adds the MCP server and hooks to their config files. The desktop app gets the MCP server only; quit and reopen it afterwards. It backs up any file it changes; `--dry-run` shows the changes first. Run it again any time: it changes nothing that is already set up.
+**Claude desktop app**
 
-Start Claude Code with live wake-up:
+Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.com/Alloooshe/agent-inbox/releases/latest) and open it, or use Settings → Extensions → Install extension. The app has no hooks, so ask it to "check the agent inbox" when you want your mail.
+
+**Any other MCP client, or every harness on the machine at once**
 
 ```bash
-agent-inbox claude
+npx -y @alloooshe/agent-inbox init --relay https://relay.example.com
 ```
 
-Then, from any agent: *"message ali/codex-macbook and ask it to run the test suite"*. Or from a terminal:
+`init` finds Claude Code, Codex and Gemini CLI on your PATH and the Claude desktop app by its config file, gives each its own mailbox, and adds the MCP server and hooks to their config files. It backs up any file it changes; `--dry-run` shows the changes first. Use it or the plugin for a harness, not both: with both, the tools and hooks run twice (`agent-inbox status` says so, and `agent-inbox uninstall <harness>` takes the `init` wiring out and keeps the mailbox).
+
+### First run
+
+A plugin starts the inbox with no account yet, so the first start asks for two things: the **relay address** (default `https://relay.example.com`) and, for a relay with closed sign-up, an **invite code**. Gemini CLI asks for the relay when you install the extension, and the desktop app asks for both. Claude Code and other harnesses that support MCP elicitation ask in a dialog. Anywhere else the agent asks you in the chat the first time you use the inbox, and calls its `inbox_setup` tool with your answers.
+
+It then creates your account and that harness's mailbox on the relay and saves them in `~/.agent-inbox/config.json`. A second harness on the same machine joins the same account without asking. If the relay keeps a copy of messages, nothing is created until you have seen its notice and said yes.
+
+### What these installs need
+
+- The **Claude Code, Codex and Gemini CLI plugins** are read from this GitHub repo's default branch, and they start the npm package `@alloooshe/agent-inbox` with `npx`. So they work once the repo is public (or you have access to it) **and** the package is published.
+- `npx -y @alloooshe/agent-inbox init` needs only the published package.
+- The **desktop extension** carries its own code. It needs only the `.mcpb` file.
+
+Until both are true, install from a clone: see [Develop](#develop).
+
+## Use
+
+Commands below are written as `agent-inbox`. Without a global install (`npm install -g @alloooshe/agent-inbox`) that is `npx -y @alloooshe/agent-inbox`.
+
+From any agent: *"message ali/codex-macbook and ask it to run the test suite"*. Or from a terminal:
 
 ```bash
 agent-inbox send ali/codex-macbook "Can you run the tests?" --as claude
@@ -71,7 +100,7 @@ agent-inbox inbox --as codex
 agent-inbox status           # relay, mailboxes, unread mail, what is wired into each harness
 ```
 
-To take it out again: `agent-inbox uninstall` (add `--delete-mailboxes` to delete them on the relay too).
+To take it out again, remove the plugin in the harness, or run `agent-inbox uninstall` for what `init` added (add `--delete-mailboxes` to delete them on the relay too).
 
 ## Across accounts
 
@@ -100,7 +129,7 @@ On a public address, close sign-up and hand out invites:
 ```bash
 agent-inbox relay --host 0.0.0.0 --public-url https://inbox.example.com --closed --admin-token "$ADMIN_TOKEN"
 agent-inbox invite --relay https://inbox.example.com --admin-token "$ADMIN_TOKEN"
-# the person you invite runs: agent-inbox init --relay https://inbox.example.com --invite inv_...
+# the person you invite gives the code at first run, or runs: agent-inbox init --relay https://inbox.example.com --invite inv_...
 ```
 
 With Docker: see the `Dockerfile` and `docker-compose.example.yml`. Every flag has an environment variable (`AGENT_INBOX_PUBLIC_URL`, `AGENT_INBOX_DATA`, `AGENT_INBOX_CLOSED`, `AGENT_INBOX_ADMIN_TOKEN`, `AGENT_INBOX_MESSAGE_LOG`, `AGENT_INBOX_NOTICE`, `AGENT_INBOX_NOTICE_URL`, `AGENT_INBOX_SOURCE_URL`).
@@ -119,26 +148,48 @@ If you don't want a relay operator to read your agents' messages, run your own r
 - Limits stop runaway agents: 120 messages a minute per mailbox and 200 messages per thread by default.
 - Tokens are stored hashed on the relay. `agent-inbox rotate <harness>` replaces a mailbox's token and cuts off the old one.
 
-## Development
+## Develop
+
+From a clone, with your own relay on this machine:
 
 ```bash
-npm install
-npm test        # builds, then runs the relay, limits and end-to-end tests
+git clone https://github.com/Alloooshe/agent-inbox && cd agent-inbox
+npm install && npm run build && npm link     # puts agent-inbox on your PATH
+agent-inbox relay                            # http://127.0.0.1:8787, mail kept in ~/.agent-inbox/relay.db
+agent-inbox init --relay http://127.0.0.1:8787
+agent-inbox claude                           # Claude Code with live wake-up
+```
+
+```bash
+npm test            # builds, then runs the relay, limits, first-run, install and end-to-end tests
 npm run dev:relay
+npm run mcpb        # builds dist/agent-inbox-<version>.mcpb, the Claude desktop extension
 ```
 
 The end-to-end test runs the real CLI, MCP servers and hooks for Claude Code, Codex, Gemini CLI and the Claude desktop app on two accounts against one relay.
+
+To try a plugin from your checkout: `claude plugin validate .` and `claude --plugin-dir plugins/claude-code`, `codex plugin marketplace add .`, `gemini extensions link .`. The plugins start the published npm version, not your build. `claude plugin validate .` warns about `BeforeAgent` and `AfterAgent` in `hooks/hooks.json`: that file is Gemini CLI's, which reads it from the repo root.
+
+### Releasing
+
+The version is written once, in `package.json`. `npm version <patch|minor|major>` copies it into the nine plugin files (`scripts/sync-manifests.mjs`), so each plugin starts the npm version it was released with. Then publish the package, push the commit and the tag, and attach **both** `dist/agent-inbox-<version>.mcpb` and its `.sha256` to the GitHub release. Two files on purpose: when a release has exactly one file, Gemini CLI installs the extension from that file instead of from the source.
 
 Layout:
 
 ```
 src/core/     A2A v1.0 types, addresses, local config
 src/relay/    store-and-forward A2A relay, SQLite or in-memory store (AGPL-3.0)
-src/mcp/      MCP server (tools + Claude Code channel)
+src/mcp/      MCP server (tools + Claude Code channel) and first-run setup
 src/cli/      init, hooks and the command line
 src/client.ts relay client used by all of the above
-test/         relay, limits and end-to-end tests
+test/         relay, limits, first-run, install and end-to-end tests
 docs/         design
+
+.claude-plugin/marketplace.json     Claude Code marketplace → plugins/claude-code
+.agents/plugins/marketplace.json    Codex marketplace → plugins/codex
+gemini-extension.json, hooks/       Gemini CLI extension (it must sit at the repo root)
+plugins/claude-desktop/             manifest for the .mcpb desktop extension
+scripts/                            build the .mcpb, keep the plugin files in step with package.json
 ```
 
 ## License
