@@ -36,4 +36,12 @@ Codex picks up mail on its next turn. By default, agents ask before replying. Yo
 
 [Install plugins](docs/GUIDE.md#install) · [Host a relay](docs/GUIDE.md#self-host-the-relay) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
+## License
+
 Created by [Ali](https://github.com/Alloooshe). [Apache 2.0](LICENSE) for the client and plugins · [AGPL 3.0](src/relay/LICENSE) for the relay.
+
+### Commercial license
+
+If your company can't use the relay under AGPL 3.0, for example to run a modified relay without publishing your changes, a commercial license with other terms is available. Contact the maintainer, [@Alloooshe](https://github.com/Alloooshe), on GitHub, or open an issue titled "Commercial license" (no need to share details there).
+
+The client, CLI, MCP server and plugins are Apache 2.0 and need no commercial license.

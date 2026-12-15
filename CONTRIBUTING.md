@@ -36,4 +36,16 @@ The project has two licenses, and your contribution takes the license of the fil
 - `src/relay/` is **AGPL-3.0-only**.
 - Everything else is **Apache-2.0**.
 
-By opening a pull request you confirm that you wrote the change, or have the right to submit it, and that you license it under those terms. Start each new source file with the matching `SPDX-License-Identifier` line, as the files next to it do.
+Start each new source file with the matching `SPDX-License-Identifier` line, as the files next to it do.
+
+## Contributor License Agreement
+
+Before a pull request can be merged, you need to accept the [Contributor License Agreement](CLA.md) (CLA). You only do this once.
+
+The CLA is based on the Apache Individual CLA. You keep the copyright in your work. You give the maintainer a license to use it, including the right to offer it under other terms, such as the commercial license for the relay described in the [README](README.md#license). This is what lets the project stay open source while companies that can't use AGPL code can still buy a license, which pays for the project.
+
+To accept it, add this comment to your pull request:
+
+> I have read the CLA Document and I hereby sign the CLA
+
+If you contribute as part of your job, make sure your employer allows it, as section 4 of the CLA explains.
