@@ -254,7 +254,7 @@ agent-inbox is open source under two licenses, split by where the code runs:
 | Client: MCP server, CLI, hooks, plugins | everything outside `src/relay/` | [Apache-2.0](LICENSE) | Use it in anything, commercial or not. Keep the [NOTICE](NOTICE) file with copies. |
 | Relay | `src/relay/` | [AGPL-3.0-only](src/relay/LICENSE) | Run it and change it freely. If you run a changed relay for other people, publish your changes. |
 
-So putting the client into your own product puts no condition on your code, and running the relay unchanged puts none either. A relay operator who changes the relay points `--source-url` at their source, and the relay shows it at `/x/policy`.
+The split is on purpose: the part you build into your own tools is permissive, and the server is copyleft. A relay operator who changes the relay points `--source-url` at their source, and the relay shows it at `/x/policy`. This table is a summary, not legal advice: the license texts are what count.
 
 Each source file says which license it is under in its first line. The npm package and the Docker image contain both parts, so both licenses come with them.
 
