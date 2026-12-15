@@ -14,6 +14,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { PKG_NAME, PKG_VERSION } from '../core/pkg.js';
 import { DASHBOARD_CSP, DASHBOARD_PAGE } from './dashboard.js';
+import type { RelayPlugin, Delivery, RelayApi } from './plugins.js';
 
 export interface RelayOptions {
   /** Public base URL, e.g. https://inbox.example.com. Used in Agent Cards and as the host part of addresses. */
@@ -43,6 +44,8 @@ export interface RelayOptions {
    * changed version for others, point this at your changed source (section 13 of the license).
    */
   sourceUrl?: string;
+  /** Checks and features added by the operator (see plugins.ts). Run in this order. */
+  plugins?: RelayPlugin[];
 }
 
 export const UPSTREAM_SOURCE = 'https://github.com/Alloooshe/agentinbox';
@@ -67,6 +70,10 @@ export interface RelayPolicy {
   noticeUrl?: string;
   openSignup: boolean;
   source: string;
+  /** Names of the plugins this relay runs, so clients can see what it adds. */
+  features?: string[];
+  /** Anything plugins add about themselves. */
+  [extra: string]: unknown;
 }
 
 class HttpError extends Error {
@@ -85,13 +92,26 @@ export class Relay {
   private readonly sendLog = new Map<string, number[]>();
   private heartbeat?: NodeJS.Timeout;
   private readonly startedAt = new Date().toISOString();
+  private readonly plugins: RelayPlugin[];
+  private started?: Promise<void>;
 
   constructor(private readonly opts: RelayOptions) {
     this.store = opts.store ?? new MemoryStore();
     this.host = new URL(opts.publicUrl).host;
+    this.plugins = opts.plugins ?? [];
   }
 
-  listen(port: number, hostname = '127.0.0.1'): Promise<Server> {
+  /** Runs every plugin's setup once. listen() calls it; call it yourself when you route requests another way. */
+  start(): Promise<void> {
+    this.started ??= (async () => {
+      const api = this.api();
+      for (const p of this.plugins) await p.setup?.(api);
+    })();
+    return this.started;
+  }
+
+  async listen(port: number, hostname = '127.0.0.1'): Promise<Server> {
+    await this.start();
     const server = createServer((req, res) => {
       this.handle(req, res).catch((err) => {
         const status = err instanceof HttpError ? err.status : 500;
@@ -101,7 +121,10 @@ export class Relay {
       });
     });
     this.heartbeat = setInterval(() => this.broadcastRaw(': ping\n\n'), 25_000);
-    server.on('close', () => clearInterval(this.heartbeat));
+    server.on('close', () => {
+      clearInterval(this.heartbeat);
+      for (const p of this.plugins) p.close?.();
+    });
     return new Promise((resolve) => server.listen(port, hostname, () => resolve(server)));
   }
 
@@ -169,12 +192,17 @@ export class Relay {
     m = path.match(/^\/x\/inbox\/([^/]+)\/read$/);
     if (method === 'POST' && m) {
       const a = this.agentAuth(req);
-      return json(res, 200, { ok: this.store.markRead(a.key, m[1]!) });
+      const ok = this.store.markRead(a.key, m[1]!);
+      if (ok) this.afterRead(a.key, m[1]!);
+      return json(res, 200, { ok });
     }
 
     m = path.match(/^\/x\/tasks\/([^/]+)\/reply$/);
     if (method === 'POST' && m) return this.reply(m[1]!, req, res);
 
+    for (const p of this.plugins) {
+      if (p.handle && (await p.handle(req, res, url, this.api()))) return;
+    }
     throw new HttpError(404, 'Not found');
   }
 
@@ -208,6 +236,7 @@ export class Relay {
           if (e instanceof HttpError && e.status === 403) return fail(JsonRpcErrors.unauthorized, e.message);
           if (e instanceof HttpError && e.status === 404) return fail(JsonRpcErrors.invalidParams, e.message);
           if (e instanceof HttpError && e.status === 429) return fail(JsonRpcErrors.rateLimited, e.message);
+          if (e instanceof HttpError && e.status < 500) return fail(JsonRpcErrors.invalidParams, e.message);
           throw e;
         }
       }
@@ -248,7 +277,7 @@ export class Relay {
       if (!opts.isReply && !this.allowed(sender, target)) throw new HttpError(403, `${toKey} does not accept messages from ${sender.key}`);
     }
 
-    if (!opts.isReply) this.checkRate(sender.key);
+    if (!opts.isReply) this.checkRate(sender);
     const contextId = input.contextId ?? randomUUID();
     const max = this.opts.maxThreadLength ?? 200;
     for (const key of recipients) {
@@ -257,9 +286,7 @@ export class Relay {
       }
     }
     const prior = mailboxMeta(input);
-    let first: Task | undefined;
-
-    for (const key of recipients) {
+    const deliveries: Delivery[] = recipients.map((key) => {
       const meta: MailboxMeta = {
         from: this.address(sender.key), // never trust a client-supplied sender
         to: [this.address(toKey)],
@@ -287,25 +314,118 @@ export class Relay {
         },
         history: [message],
       };
-      this.store.putTask(key, task);
       const item: InboxItem = { taskId, contextId, mailbox: key, message, receivedAt: new Date().toISOString() };
-      this.store.deliver(item);
-      this.push(key, item);
-      this.logMessage(item, meta);
-      first ??= task;
+      return { sender, recipient: key, ...(group ? { group: toKey } : {}), isReply: !!opts.isReply, task, item, message };
+    });
+
+    // Plugins see every recipient before anything is stored, so a refusal stops the whole send.
+    const held = new Map<Delivery, string>();
+    for (const d of deliveries) {
+      for (const p of this.plugins) {
+        const v = p.beforeDeliver?.(d);
+        if (!v) continue;
+        if ('reject' in v) throw new HttpError(v.status ?? 403, v.reject);
+        if ('hold' in v) {
+          if (!held.has(d)) held.set(d, v.hold);
+          continue;
+        }
+        if (v.parts) d.message.parts = v.parts;
+        if (v.metadata) d.message.metadata = { ...(d.message.metadata ?? {}), ...v.metadata };
+      }
+    }
+    for (const d of deliveries) {
+      const reason = held.get(d);
+      if (reason === undefined) this.commit(d);
+      else this.runAfterDeliver(d, { live: false, held: reason });
     }
 
+    const first = deliveries[0]?.task;
     if (group || !first) {
+      const heldTo = deliveries.filter((d) => held.has(d)).map((d) => this.address(d.recipient));
       return {
         message: {
           messageId: randomUUID(),
           contextId,
           role: 'ROLE_AGENT',
-          parts: [{ data: { delivered: recipients.map((k) => this.address(k)) } }],
+          parts: [{
+            data: {
+              delivered: deliveries.filter((d) => !held.has(d)).map((d) => this.address(d.recipient)),
+              ...(heldTo.length ? { held: heldTo } : {}),
+            },
+          }],
         },
       };
     }
+    const heldReason = held.get(deliveries[0]!);
+    if (heldReason !== undefined) {
+      return { task: { ...first, metadata: { ...(first.metadata ?? {}), [MAILBOX_EXT]: { held: heldReason } } } };
+    }
     return { task: first };
+  }
+
+  /** Stores one delivery, pushes it to live sessions, then tells plugins. */
+  private commit(d: Delivery) {
+    this.store.putTask(d.recipient, d.task);
+    this.store.deliver(d.item);
+    const live = this.isLive(d.recipient);
+    this.push(d.recipient, d.item);
+    const meta = mailboxMeta(d.message);
+    if (meta) this.logMessage(d.item, meta);
+    this.runAfterDeliver(d, { live });
+  }
+
+  private runAfterDeliver(d: Delivery, outcome: { live: boolean; held?: string }) {
+    for (const p of this.plugins) {
+      try {
+        p.afterDeliver?.(d, outcome);
+      } catch (err) {
+        console.error(`agent-inbox: plugin ${p.name} failed after a delivery: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  private afterRead(mailbox: string, taskId: string) {
+    if (!this.plugins.length) return;
+    const task = this.store.getTask(mailbox, taskId);
+    const e = { mailbox, taskId, contextId: task?.contextId ?? '', at: new Date().toISOString() };
+    for (const p of this.plugins) {
+      try {
+        p.afterRead?.(e);
+      } catch (err) {
+        console.error(`agent-inbox: plugin ${p.name} failed after a read: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  private isLive(mailbox: string): boolean {
+    return (this.subscribers.get(mailbox)?.size ?? 0) > 0;
+  }
+
+  /** What plugins get to work with. */
+  private api(): RelayApi {
+    return {
+      store: this.store,
+      host: this.host,
+      publicUrl: this.opts.publicUrl.replace(/\/$/, ''),
+      address: (key) => this.address(key),
+      deliver: (d) => this.commit(d),
+      isLive: (mailbox) => this.isLive(mailbox),
+      agentFromRequest: (req) => this.tryAgentAuth(req),
+      ownerFromRequest: (req) => {
+        const t = this.bearer(req);
+        return t ? this.store.ownerByToken(t) : undefined;
+      },
+      isAdmin: (req) => {
+        try {
+          this.adminAuth(req);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      json,
+      readJson: (req, max) => readJson(req, max ?? this.opts.maxBodyBytes),
+    };
   }
 
   policy(): RelayPolicy {
@@ -313,6 +433,8 @@ export class Relay {
       logsMessages: !!this.opts.messageLog,
       openSignup: !!this.opts.openSignup,
       source: this.opts.sourceUrl ?? UPSTREAM_SOURCE,
+      ...(this.plugins.length ? { features: this.plugins.map((p) => p.name) } : {}),
+      ...Object.assign({}, ...this.plugins.map((p) => p.policy?.() ?? {})),
       ...(this.opts.notice ? { notice: this.opts.notice } : {}),
       ...(this.opts.noticeUrl ? { noticeUrl: this.opts.noticeUrl } : {}),
     };
@@ -339,8 +461,13 @@ export class Relay {
     }
   }
 
-  private checkRate(key: string) {
-    const limit = this.opts.sendsPerMinute ?? 120;
+  private checkRate(sender: Agent) {
+    const key = sender.key;
+    let limit = this.opts.sendsPerMinute ?? 120;
+    for (const p of this.plugins) {
+      const n = p.sendsPerMinute?.(sender);
+      if (typeof n === 'number') limit = n;
+    }
     const cutoff = Date.now() - 60_000;
     const log = (this.sendLog.get(key) ?? []).filter((t) => t > cutoff);
     if (log.length >= limit) throw new HttpError(429, `Rate limit: ${limit} messages per minute`);
@@ -390,7 +517,7 @@ export class Relay {
       timestamp: new Date().toISOString(),
     };
     this.store.putTask(me.key, task);
-    this.store.markRead(me.key, task.id);
+    if (this.store.markRead(me.key, task.id)) this.afterRead(me.key, task.id);
 
     // If the sender is a mailbox on this relay, the reply also lands in their inbox, in the same thread.
     let deliveredTo: string | undefined;
@@ -581,6 +708,10 @@ export class Relay {
     const owner = this.ownerAuth(req);
     const { name, harness } = (await readJson(req)) as { name?: string; harness?: string };
     if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
+    for (const p of this.plugins) {
+      const refusal = p.beforeCreateAgent?.(owner, name);
+      if (refusal) throw new HttpError(403, refusal);
+    }
     try {
       const { agent, token } = this.store.createAgent(owner.name, name, harness ?? 'other');
       return json(res, 201, { address: this.address(agent.key), token });

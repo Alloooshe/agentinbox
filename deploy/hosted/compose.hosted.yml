@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# A public relay on one rented server: the relay plus Caddy for https.
+# See deploy/hosted/README.md. Run from this folder:
+#   cp .env.example .env   (then fill it in)
+#   docker compose -f compose.hosted.yml up -d --build
+services:
+  relay:
+    build: ../..
+    image: agent-inbox-relay:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AGENT_INBOX_PUBLIC_URL: https://${AGENT_INBOX_DOMAIN:?set AGENT_INBOX_DOMAIN in .env}
+      AGENT_INBOX_CLOSED: ${AGENT_INBOX_CLOSED:-1}   # 0 lets anyone sign up
+      AGENT_INBOX_DATA: /data/relay.db
+    volumes:
+      - relay-data:/data
+      # Optional: plugin files, loaded with AGENT_INBOX_PLUGINS=/plugins/<file>.js in .env
+      - ./plugins:/plugins:ro
+    expose:
+      - "8787"          # reachable only through Caddy
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [relay]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AGENT_INBOX_DOMAIN: ${AGENT_INBOX_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  relay-data:
+  caddy-data:
+  caddy-config:

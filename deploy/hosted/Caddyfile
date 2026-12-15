@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Caddy gets and renews the https certificate for AGENT_INBOX_DOMAIN by itself.
+{$AGENT_INBOX_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	reverse_proxy relay:8787 {
+		# The inbox stream is a long-lived connection: send each message on at once.
+		flush_interval -1
+	}
+}

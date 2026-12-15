@@ -7,3 +7,6 @@ data/
 .env.*
 !.env.example
 docker-compose.yml
+deploy/hosted/backups/
+deploy/hosted/plugins/*
+!deploy/hosted/plugins/.gitkeep

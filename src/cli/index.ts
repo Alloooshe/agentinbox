@@ -7,7 +7,9 @@ import { Relay, dashboardState, DASHBOARD_MIN_TOKEN } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
 import { runInit, unconfigure, wiring, getPolicy, post, claudePluginInstalled, pluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { resolvePlugins, type RelayPlugin } from '../relay/plugins.js';
 import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
 import { CONFIG_DIR, CONFIG_PATH, saveConfig } from '../core/config.js';
@@ -33,6 +35,7 @@ Running a relay
   agent-inbox relay [--port 8787] [--host 127.0.0.1] [--public-url URL]
                     [--data FILE | --memory] [--closed --admin-token T]
                     [--log-messages FILE] [--notice TEXT] [--notice-url URL] [--source-url URL]
+                    [--plugin MODULE ...]   extra checks and features, see docs/PLUGINS.md
   agent-inbox invite --relay URL --admin-token T     one-time sign-up code for a closed relay
   With an admin token of ${DASHBOARD_MIN_TOKEN} characters or more, the relay serves a dashboard at /admin.
 
@@ -66,6 +69,7 @@ async function main() {
       data: { type: 'string' }, memory: { type: 'boolean' }, 'admin-token': { type: 'string' },
       'log-messages': { type: 'string' }, notice: { type: 'string' }, 'notice-url': { type: 'string' }, 'source-url': { type: 'string' },
       invite: { type: 'string' }, yes: { type: 'boolean' }, 'delete-mailboxes': { type: 'boolean' },
+      plugin: { type: 'string', multiple: true },
     },
   });
   const v = values as Record<string, any>;
@@ -82,7 +86,12 @@ async function main() {
       const adminToken = v['admin-token'] ?? env.AGENT_INBOX_ADMIN_TOKEN;
       if (closed && !adminToken) throw new Error('A closed relay needs --admin-token (or AGENT_INBOX_ADMIN_TOKEN) so you can create invites.');
       const messageLog = v['log-messages'] ?? env.AGENT_INBOX_MESSAGE_LOG;
+      const plugins = await loadPlugins([
+        ...((v.plugin as string[] | undefined) ?? []),
+        ...(env.AGENT_INBOX_PLUGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean),
+      ]);
       const relay = new Relay({
+        plugins,
         publicUrl,
         store: memory ? new MemoryStore() : new SqliteStore(data),
         openSignup: !closed,
@@ -96,6 +105,7 @@ async function main() {
       console.log(`agent-inbox relay on http://${host}:${port} (public ${publicUrl})`);
       console.log(memory ? 'Storage: in memory, lost when the relay stops.' : `Storage: ${data}`);
       console.log(closed ? 'Sign-up: closed, invites only.' : 'Sign-up: open. Use --closed on a public address.');
+      if (plugins.length) console.log(`Plugins: ${plugins.map((p) => p.name).join(', ')}`);
       if (messageLog) console.log(`Message log: ON, writing every message to ${messageLog}. Clients are told before they sign up.`);
       console.log({
         on: `Dashboard: ${publicUrl.replace(/\/$/, '')}/admin, unlocked with the admin token.`,
@@ -310,3 +320,14 @@ main().catch((err) => {
   console.error(`agent-inbox: ${err.message}`);
   process.exit(1);
 });
+
+/** Loads relay plugins by file path (./x.js, /abs/x.js) or package name. */
+async function loadPlugins(specs: string[]): Promise<RelayPlugin[]> {
+  const out: RelayPlugin[] = [];
+  for (const spec of specs) {
+    const isPath = spec.startsWith('.') || spec.startsWith('/') || /^[A-Za-z]:[\\/]/.test(spec);
+    const mod = (await import(isPath ? pathToFileURL(resolvePath(spec)).href : spec)) as { default?: unknown };
+    out.push(...(await resolvePlugins(mod.default ?? mod, process.env)));
+  }
+  return out;
+}
