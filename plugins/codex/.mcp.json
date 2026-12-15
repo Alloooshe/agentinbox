@@ -2,7 +2,14 @@
   "mcpServers": {
     "agent-inbox": {
       "command": "npx",
-      "args": ["-y", "--prefer-offline", "@alloooshe/agent-inbox@0.1.0", "mcp", "--agent", "codex"]
+      "args": [
+        "-y",
+        "--prefer-offline",
+        "@alloooshe/agent-inbox@0.1.0",
+        "mcp",
+        "--agent",
+        "codex"
+      ]
     }
   }
 }

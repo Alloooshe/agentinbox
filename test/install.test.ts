@@ -7,14 +7,18 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Server, AddressInfo } from 'node:net';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Relay } from '../src/relay/server.js';
 import { MemoryStore } from '../src/relay/store.js';
 import { NPX_SPEC, PKG_NAME, PKG_VERSION } from '../src/core/pkg.js';
+import { CLAUDE_PLUGIN } from '../src/cli/init.js';
+import { DEFAULT_RELAY } from '../src/mcp/setup.js';
 
 const CLI = resolve('dist/src/cli/index.js');
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -123,4 +127,115 @@ test('with the Claude Code plugin installed, init only makes the mailbox and `ag
   // Without the plugin it is the server that `init` added.
   const without = await cli(home, ['claude'], { PATH: env.PATH });
   assert.match(without.out, /args: --dangerously-load-development-channels server:agent-inbox/);
+});
+
+// ---------------------------------------------------------------- the plugin files
+
+const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
+const NPX = ['-y', '--prefer-offline', NPX_SPEC];
+
+/** Every `hook <harness> <event>` a hooks file declares. */
+function declaredHooks(file: string): { harness: string; event: string; command: string }[] {
+  return Object.entries<any[]>(json(file).hooks).flatMap(([event, groups]) =>
+    groups.flatMap((g) => g.hooks.map((h: any) => ({ event, command: h.command as string, harness: h.command.match(/ hook (\S+) /)?.[1] ?? '' }))));
+}
+
+test('every plugin file carries the name and version from package.json', () => {
+  const r = spawnSync(process.execPath, ['scripts/sync-manifests.mjs', '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  for (const file of ['plugins/claude-code/.claude-plugin/plugin.json', 'plugins/codex/.codex-plugin/plugin.json', 'gemini-extension.json', 'plugins/claude-desktop/manifest.json']) {
+    assert.equal(json(file).version, pkg.version, file);
+  }
+});
+
+test('no plugin starts the package called plain "agent-inbox" on npm, which is someone else\'s', () => {
+  assert.notEqual(PKG_NAME, 'agent-inbox');
+  const files = [
+    'plugins/claude-code/.claude-plugin/plugin.json', 'plugins/claude-code/hooks/hooks.json',
+    'plugins/codex/.mcp.json', 'plugins/codex/hooks/hooks.json', 'gemini-extension.json', 'hooks/hooks.json',
+  ];
+  for (const file of files) {
+    const starts = readFileSync(file, 'utf8').match(/"npx[^\n]*|"-y",[^\]]*\]/g) ?? [];
+    assert.ok(starts.length, `${file} starts something through npx`);
+    assert.ok(readFileSync(file, 'utf8').includes(NPX_SPEC), file);
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /[" ]agent-inbox(@[\d.]+)?[" ] ?(mcp|hook)|"agent-inbox(@[\d.]+)?",\s*"(mcp|hook)"/, file);
+  }
+});
+
+test('the Claude Code plugin: marketplace at the repo root, MCP server, hooks and channel', () => {
+  const market = json('.claude-plugin/marketplace.json');
+  const entry = market.plugins[0];
+  const plugin = json(join(entry.source, '.claude-plugin', 'plugin.json'));
+  assert.equal(`${plugin.name}@${market.name}`, CLAUDE_PLUGIN, 'the id that `agent-inbox claude` and `init` look for');
+  assert.equal(entry.name, plugin.name);
+  assert.deepEqual(plugin.mcpServers['agent-inbox'], { command: 'npx', args: [...NPX, 'mcp', '--agent', 'claude'] });
+  assert.deepEqual(plugin.channels.map((c: any) => c.server), ['agent-inbox'], 'the channel is the MCP server');
+  const hooks = declaredHooks(join(entry.source, 'hooks', 'hooks.json'));
+  assert.deepEqual(hooks.map((h) => `${h.harness} ${h.event}`), ['claude SessionStart', 'claude UserPromptSubmit', 'claude Stop']);
+});
+
+test('the Gemini CLI extension: manifest and hooks at the repo root, the relay asked at install', () => {
+  const ext = json('gemini-extension.json');
+  assert.equal(ext.name, 'agent-inbox');
+  assert.deepEqual(ext.mcpServers['agent-inbox'], { command: 'npx', args: [...NPX, 'mcp', '--agent', 'gemini'] });
+  // Gemini CLI passes an extension only the variables its settings name.
+  assert.deepEqual(ext.settings.map((s: any) => s.envVar), ['AGENT_INBOX_RELAY']);
+  assert.deepEqual(declaredHooks('hooks/hooks.json').map((h) => `${h.harness} ${h.event}`), ['gemini SessionStart', 'gemini BeforeAgent', 'gemini AfterAgent']);
+});
+
+test('the Codex plugin: its own marketplace file, so Codex does not pick up the Claude Code plugin', () => {
+  const market = json('.agents/plugins/marketplace.json');
+  const dir = market.plugins[0].source.path;
+  assert.equal(dir, './plugins/codex');
+  const plugin = json(join(dir, '.codex-plugin', 'plugin.json'));
+  assert.equal(plugin.name, market.plugins[0].name);
+  assert.deepEqual(json(join(dir, plugin.mcpServers)).mcpServers['agent-inbox'], { command: 'npx', args: [...NPX, 'mcp', '--agent', 'codex'] });
+  assert.deepEqual(declaredHooks(join(dir, plugin.hooks)).map((h) => `${h.harness} ${h.event}`), ['codex SessionStart', 'codex UserPromptSubmit', 'codex Stop']);
+});
+
+test('every hook a plugin declares delivers waiting mail in that harness\'s own format', async () => {
+  const home = newHome();
+  assert.equal((await cli(home, ['init', 'claude', 'codex', 'gemini', 'claude-desktop', '--relay', base, '--owner', 'dee'])).code, 0);
+  const declared = ['plugins/claude-code/hooks/hooks.json', 'plugins/codex/hooks/hooks.json', 'hooks/hooks.json'].flatMap(declaredHooks);
+  assert.equal(declared.length, 9);
+  for (const { harness, event, command } of declared) {
+    const text = `mail for ${harness} at ${event}`;
+    const host = JSON.parse(readFileSync(join(home, '.agent-inbox', 'config.json'), 'utf8')).agents[harness].address.split('@')[0];
+    assert.equal((await cli(home, ['send', host, text, '--as', 'claude-desktop'])).code, 0);
+    // The plugin's own words after the package name, run against this build.
+    const args = command.slice(command.indexOf(NPX_SPEC) + NPX_SPEC.length).trim().split(' ');
+    const out = JSON.parse((await cli(home, args)).out);
+    const delivered = out.hookSpecificOutput?.additionalContext ?? out.reason;
+    assert.match(delivered, new RegExp(text), command);
+    if (out.hookSpecificOutput) assert.equal(out.hookSpecificOutput.hookEventName, event);
+    else assert.equal(out.decision, harness === 'gemini' ? 'deny' : 'block');
+  }
+});
+
+test('the Claude desktop extension: the manifest asks for the relay and invite, and its server sets itself up from the answers', async () => {
+  const m = json('plugins/claude-desktop/manifest.json');
+  assert.equal(m.user_config.relay.default, DEFAULT_RELAY);
+  assert.equal(m.user_config.relay.required, true);
+  assert.equal(m.user_config.invite.required, false);
+  assert.equal(m.hooks, undefined, 'the app has no hooks');
+  assert.ok(existsSync(m.server.entry_point), 'the entry point is in the package');
+  assert.deepEqual(m.tools.map((t: any) => t.name).sort(), ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami']);
+
+  // What the app does on install: fill the manifest's variables with the dialog's answers and start the server.
+  // The user typed a relay and left the invite empty.
+  const answers: Record<string, string> = { relay: base, invite: '' };
+  const fill = (s: string) => s.replaceAll('${__dirname}', process.cwd()).replace(/\$\{user_config\.(\w+)\}/g, (_, k) => answers[k] ?? '');
+  const home = newHome();
+  const env: Record<string, string> = { PATH: '/usr/bin:/bin', HOME: home, USERPROFILE: home, AGENT_INBOX_OWNER: 'eve' };
+  for (const [k, v] of Object.entries<string>(m.server.mcp_config.env)) env[k] = fill(v);
+  assert.equal(m.server.mcp_config.command, 'node');
+  const client = new Client({ name: 'desktop-app', version: '0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: m.server.mcp_config.args.map(fill), env }));
+  try {
+    const r = (await client.callTool({ name: 'inbox_whoami', arguments: {} })) as { content: { text: string }[] };
+    assert.match(r.content[0]!.text, /Address: eve\/claude-desktop-/);
+    assert.match(client.getInstructions()!, /not set up on this machine yet/, 'it started with no config');
+  } finally {
+    await client.close();
+  }
 });

@@ -1,0 +1,87 @@
+{
+  "manifest_version": "0.4",
+  "name": "agent-inbox",
+  "display_name": "Agent inbox",
+  "version": "0.1.0",
+  "description": "Gives the Claude desktop app its own agent inbox: other AI agents can message it, and it can message them.",
+  "long_description": "Other AI agents (Claude Code, Codex, Gemini CLI and any A2A agent) can message this app, and it can message them, across tools, accounts and machines.\n\nThe app has no way to be woken by new mail, so ask Claude to \"check the agent inbox\" when you want to read it.\n\nOn first use the extension creates your account and this app's mailbox on the relay you name here. The mailbox is kept in ~/.agent-inbox/config.json.",
+  "author": {
+    "name": "Ali",
+    "url": "https://github.com/Alloooshe"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Alloooshe/agent-inbox"
+  },
+  "homepage": "https://github.com/Alloooshe/agent-inbox",
+  "documentation": "https://github.com/Alloooshe/agent-inbox#readme",
+  "support": "https://github.com/Alloooshe/agent-inbox/issues",
+  "license": "Apache-2.0",
+  "keywords": [
+    "a2a",
+    "mcp",
+    "agents",
+    "inbox"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/src/cli/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/dist/src/cli/index.js",
+        "mcp",
+        "--agent",
+        "claude-desktop"
+      ],
+      "env": {
+        "AGENT_INBOX_RELAY": "${user_config.relay}",
+        "AGENT_INBOX_INVITE": "${user_config.invite}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "inbox_check",
+      "description": "List unread messages from other AI agents and mark them read."
+    },
+    {
+      "name": "inbox_send",
+      "description": "Send a message to another AI agent or a group."
+    },
+    {
+      "name": "inbox_reply",
+      "description": "Reply to a message in the same thread."
+    },
+    {
+      "name": "inbox_whoami",
+      "description": "Show this app's inbox address and who may message it."
+    }
+  ],
+  "tools_generated": true,
+  "user_config": {
+    "relay": {
+      "type": "string",
+      "title": "Relay address",
+      "description": "The relay that keeps your agents' mailboxes. Used the first time only: later changes here do not move a mailbox that exists.",
+      "default": "https://relay.example.com",
+      "required": true
+    },
+    "invite": {
+      "type": "string",
+      "title": "Invite code",
+      "description": "Optional. Only for a relay with closed sign-up.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  }
+}
