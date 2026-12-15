@@ -7,7 +7,7 @@
  * `npm version` runs it. With --check it changes nothing and fails if a file is out of date, which is what
  * the tests run.
  *
- * It owns the three hooks files completely. In the manifests it sets only the version, the start command
+ * It owns the four hooks files completely. In the manifests it sets only the version, the start command
  * and the relay address.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -50,6 +50,18 @@ const files = {
     m.settings[0].description = `The relay that keeps your agents' mailboxes. The hosted one is ${relay}.`;
   },
   'hooks/hooks.json': () => hooks('gemini', [['SessionStart', 30_000], ['BeforeAgent', 10_000], ['AfterAgent', 10_000]]),
+
+  // Antigravity's plugin has a folder to itself, and must: it runs a plugin's hooks from the plugin's folder, and npx
+  // started next to this repo's package.json would run that folder, which has no build, instead of the published package.
+  'plugins/antigravity/plugin.json': (m) => { m.version = pkg.version; },
+  'plugins/antigravity/mcp_config.json': (m) => { m.mcpServers['agent-inbox'] = server('antigravity'); },
+  // Named groups of plain handler lists, timeouts in seconds.
+  'plugins/antigravity/hooks.json': () => ({
+    'agent-inbox': Object.fromEntries([['SessionStart', 30], ['PreInvocation', 10], ['Stop', 10]].map(([event, timeout]) => [
+      event,
+      [{ type: 'command', command: `npx ${npx.join(' ')} hook antigravity ${event}`, timeout }],
+    ])),
+  }),
 
   // The desktop extension carries the code itself, so only its version and the relay its install dialog offers follow.
   'plugins/claude-desktop/manifest.json': (m) => {

@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline/promises';
 import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
 import { NPX_SPEC } from '../core/pkg.js';
 
-export const HARNESSES = ['claude', 'codex', 'gemini', 'claude-desktop'] as const;
+export const HARNESSES = ['claude', 'codex', 'gemini', 'antigravity', 'claude-desktop'] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 interface InitOptions {
@@ -57,6 +57,34 @@ export function claudePluginInstalled(): boolean {
   }
 }
 
+/** Antigravity's config folder. Its CLI (`agy`) keeps its MCP servers, hooks and plugins here. */
+const antigravityDir = () => join(homedir(), '.gemini', 'config');
+
+/**
+ * Whether Antigravity has the plugin installed. `agy plugin install` copies it to plugins/<name>.
+ * The same folder with `--agent gemini` in it is this repo's Gemini CLI extension, which `agy` converts when it is given
+ * the repo's address without the plugin's folder, or told to import from Gemini CLI: not ours.
+ */
+export function antigravityPluginInstalled(): boolean {
+  const args = readJson(join(antigravityDir(), 'plugins', 'agent-inbox', 'mcp_config.json')).mcpServers?.['agent-inbox']?.args;
+  return Array.isArray(args) && args.includes('antigravity');
+}
+
+/** A harness whose plugin brings the MCP server and the hooks, so `init` must not add them a second time. */
+export function pluginInstalled(h: Harness): boolean {
+  return h === 'claude' ? claudePluginInstalled() : h === 'antigravity' ? antigravityPluginInstalled() : false;
+}
+
+/** A JSON file as an object. A file that is missing, empty or not an object reads as {}: Antigravity creates its config files empty. */
+function readJson(path: string): any {
+  try {
+    const json = JSON.parse(readFileSync(path, 'utf8'));
+    return json && typeof json === 'object' && !Array.isArray(json) ? json : {};
+  } catch {
+    return {};
+  }
+}
+
 /** One of our hook commands, however it is started: `agent-inbox hook …` or `npx … agent-inbox@1.2.3 hook …`. */
 const isOurHook = (command: unknown) => /agent-inbox(@[^\s"']+)? hook /.test(String(command ?? ''));
 
@@ -76,7 +104,7 @@ export async function runInit(opts: InitOptions): Promise<void> {
   const launch = launcher(opts.bin);
   const harnesses = (opts.harnesses.length ? opts.harnesses : HARNESSES.filter(installed)) as Harness[];
   for (const h of harnesses) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
-  if (!harnesses.length) throw new Error('No supported harness found (claude, codex or gemini on PATH, or the Claude desktop app). Name one: agent-inbox init claude');
+  if (!harnesses.length) throw new Error('No supported harness found (claude, codex, gemini or agy on PATH, or the Claude desktop app). Name one: agent-inbox init claude');
 
   let cfg = loadConfig();
   const relay = (opts.relay ?? cfg?.relay ?? process.env.AGENT_INBOX_RELAY ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
@@ -209,6 +237,24 @@ function configure(h: Harness, launch: string[], dry: boolean) {
     });
   }
 
+  if (h === 'antigravity' && antigravityPluginInstalled()) {
+    console.log('  Antigravity has the agent-inbox plugin, which brings the MCP server and the hooks: nothing to add.');
+    return;
+  }
+
+  if (h === 'antigravity') {
+    editJson(join(antigravityDir(), 'mcp_config.json'), dry, (s) => {
+      s.mcpServers ??= {};
+      s.mcpServers['agent-inbox'] ??= mcp;
+    });
+    // Antigravity's hooks file holds named groups, and other tools keep theirs in it. Ours is the one group we touch.
+    editJson(join(antigravityDir(), 'hooks.json'), dry, (s) => {
+      s['agent-inbox'] ??= Object.fromEntries(
+        ['SessionStart', 'PreInvocation', 'Stop'].map((e) => [e, [{ type: 'command', command: hook(e), timeout: 10 }]]),
+      );
+    });
+  }
+
   if (h === 'claude-desktop') {
     // No hooks or channels in the desktop app: the MCP server is all there is to wire.
     editJson(desktopConfigPath(), dry, (s) => {
@@ -244,6 +290,14 @@ export function unconfigure(h: Harness, dry: boolean) {
       removeHooks(s);
     });
   }
+  if (h === 'antigravity') {
+    editJson(join(antigravityDir(), 'mcp_config.json'), dry, (s) => {
+      if (s.mcpServers) delete s.mcpServers['agent-inbox'];
+    });
+    editJson(join(antigravityDir(), 'hooks.json'), dry, (s) => {
+      if (ourGroup(s['agent-inbox'])) delete s['agent-inbox'];
+    });
+  }
   if (h === 'claude-desktop') {
     editJson(desktopConfigPath(), dry, (s) => {
       if (!s.mcpServers) return;
@@ -255,13 +309,14 @@ export function unconfigure(h: Harness, dry: boolean) {
 
 /** Whether a harness has our MCP server and hooks in its config. The Claude desktop app has no hooks to count. */
 export function wiring(h: Harness): { mcp: boolean; hooks: number } {
-  const server = (path: string) => existsSync(path) && !!JSON.parse(readFileSync(path, 'utf8') || '{}').mcpServers?.['agent-inbox'];
-  const count = (path: string) => {
-    if (!existsSync(path)) return 0;
-    const hooks = JSON.parse(readFileSync(path, 'utf8') || '{}').hooks ?? {};
-    return Object.values(hooks).filter((list: any) =>
-      list.some((g: any) => (g.hooks ?? []).some((x: any) => isOurHook(x.command)))).length;
-  };
+  const server = (path: string) => !!readJson(path).mcpServers?.['agent-inbox'];
+  const count = (path: string) =>
+    Object.values(readJson(path).hooks ?? {}).filter((list: any) =>
+      Array.isArray(list) && list.some((g: any) => (g.hooks ?? []).some((x: any) => isOurHook(x.command)))).length;
+  if (h === 'antigravity') {
+    const group = readJson(join(antigravityDir(), 'hooks.json'))['agent-inbox'];
+    return { mcp: server(join(antigravityDir(), 'mcp_config.json')), hooks: ourGroup(group) ? ourEvents(group).length : 0 };
+  }
   if (h === 'claude') {
     return { mcp: server(join(homedir(), '.claude.json')), hooks: count(join(homedir(), '.claude', 'settings.json')) };
   }
@@ -273,6 +328,13 @@ export function wiring(h: Harness): { mcp: boolean; hooks: number } {
   const gs = join(homedir(), '.gemini', 'settings.json');
   return { mcp: server(gs), hooks: count(gs) };
 }
+
+/** The events of an Antigravity hook group that run one of our commands. */
+const ourEvents = (group: any): string[] =>
+  Object.entries(group ?? {}).filter(([, list]) => Array.isArray(list) && list.some((x: any) => isOurHook(x?.command))).map(([event]) => event);
+
+/** Whether the group called agent-inbox in Antigravity's hooks file is the one `init` wrote, and not somebody else's with our name. */
+const ourGroup = (group: any): boolean => ourEvents(group).length > 0;
 
 function removeHooks(settings: any) {
   for (const [event, list] of Object.entries<any[]>(settings.hooks ?? {})) {
@@ -296,10 +358,12 @@ function addHook(settings: any, event: string, command: string, extra: Record<st
 
 function editJson(path: string, dry: boolean, edit: (s: any) => void) {
   const before = existsSync(path) ? readFileSync(path, 'utf8') : '{}';
-  const s = JSON.parse(before || '{}');
+  const s = JSON.parse(before.trim() || '{}');
+  const unchanged = JSON.stringify(s);
   edit(s);
+  // Compared as data, so a file that only differs in spacing, or is empty, is left as it is.
+  if (JSON.stringify(s) === unchanged) return;
   const after = JSON.stringify(s, null, 2) + '\n';
-  if (after.trim() === before.trim()) return;
   if (dry) {
     console.log(`[dry run] would update ${path}`);
     return;
@@ -314,9 +378,10 @@ function backup(path: string) {
   if (existsSync(path) && !existsSync(bak)) copyFileSync(path, bak);
 }
 
-/** CLI harnesses are found on the PATH, the Claude desktop app by its config file. */
+/** CLI harnesses are found on the PATH, the Claude desktop app by its config file. Antigravity's CLI is called agy. */
 function installed(h: Harness): boolean {
-  return h === 'claude-desktop' ? existsSync(desktopConfigPath()) : onPath(h);
+  if (h === 'claude-desktop') return existsSync(desktopConfigPath());
+  return onPath(h === 'antigravity' ? 'agy' : h);
 }
 
 function onPath(cmd: string): boolean {

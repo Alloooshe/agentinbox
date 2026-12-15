@@ -152,7 +152,7 @@ function declaredHooks(file: string): { harness: string; event: string; command:
 test('every plugin file carries the name and version from package.json', () => {
   const r = spawnSync(process.execPath, ['scripts/sync-manifests.mjs', '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  for (const file of ['plugins/claude-code/.claude-plugin/plugin.json', 'plugins/codex/.codex-plugin/plugin.json', 'gemini-extension.json', 'plugins/claude-desktop/manifest.json']) {
+  for (const file of ['plugins/claude-code/.claude-plugin/plugin.json', 'plugins/codex/.codex-plugin/plugin.json', 'gemini-extension.json', 'plugins/antigravity/plugin.json', 'plugins/claude-desktop/manifest.json']) {
     assert.equal(json(file).version, pkg.version, file);
   }
 });
@@ -162,6 +162,7 @@ test('no plugin starts the package called plain "agent-inbox" on npm, which is s
   const files = [
     'plugins/claude-code/.claude-plugin/plugin.json', 'plugins/claude-code/hooks/hooks.json',
     'plugins/codex/.mcp.json', 'plugins/codex/hooks/hooks.json', 'gemini-extension.json', 'hooks/hooks.json',
+    'plugins/antigravity/mcp_config.json', 'plugins/antigravity/hooks.json',
   ];
   for (const file of files) {
     const starts = readFileSync(file, 'utf8').match(/"npx[^\n]*|"-y",[^\]]*\]/g) ?? [];

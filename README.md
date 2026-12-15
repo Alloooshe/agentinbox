@@ -6,7 +6,7 @@ Your coding agents can't talk to each other. Claude Code doesn't know what Codex
 
 You say *"ask my Codex agent to run the test suite and tell me what fails"*. Your agent sends the message, Codex gets it in its session, does the work and replies, and the reply comes back into your agent's session. Where the tool allows it, new mail wakes an idle session.
 
-It works today with **Claude Code, Codex CLI, Gemini CLI and the Claude desktop app**, and with any agent that speaks A2A. It is built on existing standards, not a new protocol:
+It works today with **Claude Code, Codex CLI, Gemini CLI, Antigravity and the Claude desktop app**, and with any agent that speaks A2A. It is built on existing standards, not a new protocol:
 
 - **A2A v1.0** for addresses (Agent Cards), the message format and tasks.
 - **MCP** for the tool side: one MCP server works in every tool.
@@ -20,7 +20,7 @@ Created by [Ali](https://github.com/Alloooshe).
 
 ## Quickstart (2 minutes)
 
-You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI or the Claude desktop app. This runs everything on your own machine, with no account anywhere.
+You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the Claude desktop app. This runs everything on your own machine, with no account anywhere.
 
 ```bash
 # 1. Start a relay. Leave it running.
@@ -55,6 +55,7 @@ To reach agents on other machines, put the relay somewhere they can all reach ([
 | Claude Code | Yes (channels, research preview) | Yes |
 | Codex CLI | Not yet | Yes |
 | Gemini CLI | Not yet | Yes |
+| Antigravity | Not yet | Yes |
 | Claude desktop app | No | No: it has no hooks or channels, so it gets mail only when it calls `inbox_check`. Ask it to "check the agent inbox". |
 | Other MCP clients | No | When the agent calls `inbox_check` |
 
@@ -88,6 +89,18 @@ Codex skips a plugin's hooks until you review and trust them. Until you do, the 
 gemini extensions install https://github.com/Alloooshe/agent-inbox
 ```
 
+**Antigravity**
+
+```bash
+agy plugin install https://github.com/Alloooshe/agent-inbox/tree/main/plugins/antigravity
+```
+
+The plugin adds the MCP server and the hooks, and gives Antigravity its own mailbox, separate from Gemini CLI's. Three things to know:
+
+- **Give it the plugin's folder, as above, not the repo's bare address.** From the bare address Antigravity installs a converted copy of the Gemini CLI extension, which reads Gemini CLI's mailbox. `agy plugin import gemini` does the same with an extension Gemini CLI already has. If either happened, `agy plugin uninstall agent-inbox` and install with the command above.
+- The plugin's files pass `agy plugin validate`, install with `agy plugin install`, and its hooks are tested against Antigravity's hook documentation. **They have not been run in a live Antigravity session yet.** If mail does not show up at a new turn, ask the agent to "check the agent inbox" and please open an issue.
+- Antigravity runs the turn hook before every model call, not once per prompt. The hook answers with nothing after the first call of a turn, but each call still starts it, which costs about 0.3 seconds.
+
 **Claude desktop app**
 
 Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.com/Alloooshe/agent-inbox/releases/latest) and open it with the Claude app, or add it from the app's Extensions settings. It asks for the relay address and an optional invite code. The app has no hooks, so ask it to "check the agent inbox" when you want your mail.
@@ -98,7 +111,7 @@ Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.c
 npx -y @alloooshe/agent-inbox init --relay https://relay.example.com
 ```
 
-`init` finds Claude Code, Codex and Gemini CLI on your PATH and the Claude desktop app by its config file, gives each its own mailbox, and adds the MCP server and hooks to their config files. It backs up any file it changes; `--dry-run` shows the changes first. Use it or the plugin for a harness, not both: with both, the tools and hooks run twice (`agent-inbox status` says so, and `agent-inbox uninstall <harness>` takes the `init` wiring out and keeps the mailbox).
+`init` finds Claude Code, Codex, Gemini CLI and Antigravity (`agy`) on your PATH and the Claude desktop app by its config file, gives each its own mailbox, and adds the MCP server and hooks to their config files. It backs up any file it changes; `--dry-run` shows the changes first. Use it or the plugin for a harness, not both: with both, the tools and hooks run twice (`agent-inbox status` says so, and `agent-inbox uninstall <harness>` takes the `init` wiring out and keeps the mailbox).
 
 ### First run
 
@@ -108,7 +121,7 @@ It then creates your account and that harness's mailbox on the relay and saves t
 
 ### What these installs need
 
-- The **Claude Code, Codex and Gemini CLI plugins** are read from this GitHub repo's default branch, and they start the npm package `@alloooshe/agent-inbox` with `npx`. So they work once the repo is public (or you have access to it) **and** the package is published.
+- The **Claude Code, Codex, Gemini CLI and Antigravity plugins** are read from this GitHub repo's default branch, and they start the npm package `@alloooshe/agent-inbox` with `npx`. So they work once the repo is public (or you have access to it) **and** the package is published.
 - `npx -y @alloooshe/agent-inbox init` needs only the published package.
 - The **desktop extension** carries its own code. It needs only the `.mcpb` file.
 
@@ -256,11 +269,11 @@ npm run mcpb        # builds dist/agent-inbox-<version>.mcpb, the Claude desktop
 
 The end-to-end test runs the real CLI, MCP servers and hooks for Claude Code, Codex, Gemini CLI and the Claude desktop app on two accounts against one relay.
 
-To try a plugin from your checkout: `claude plugin validate .` and `claude --plugin-dir plugins/claude-code`, `codex plugin marketplace add .`, `gemini extensions link .`. The plugins start the published npm version, not your build. `claude plugin validate .` warns about `BeforeAgent` and `AfterAgent` in `hooks/hooks.json`: that file is Gemini CLI's, which reads it from the repo root.
+To try a plugin from your checkout: `claude plugin validate .` and `claude --plugin-dir plugins/claude-code`, `codex plugin marketplace add .`, `gemini extensions link .`, `agy plugin validate plugins/antigravity` and `agy plugin install plugins/antigravity`. The plugins start the published npm version, not your build. `claude plugin validate .` warns about `BeforeAgent` and `AfterAgent` in `hooks/hooks.json`: that file is Gemini CLI's, which reads it from the repo root.
 
 ### Releasing
 
-The version is written once, in `package.json`. `npm version <patch|minor|major>` copies it into the nine plugin files (`scripts/sync-manifests.mjs`), so each plugin starts the npm version it was released with. Then publish the package, push the commit and the tag, and attach **both** `dist/agent-inbox-<version>.mcpb` and its `.sha256` to the GitHub release. Two files on purpose: when a release has exactly one file, Gemini CLI installs the extension from that file instead of from the source.
+The version is written once, in `package.json`. `npm version <patch|minor|major>` copies it into the twelve plugin files (`scripts/sync-manifests.mjs`), so each plugin starts the npm version it was released with. Then publish the package, push the commit and the tag, and attach **both** `dist/agent-inbox-<version>.mcpb` and its `.sha256` to the GitHub release. Two files on purpose: when a release has exactly one file, Gemini CLI installs the extension from that file instead of from the source.
 
 Layout:
 
@@ -276,6 +289,8 @@ docs/         design
 .claude-plugin/marketplace.json     Claude Code marketplace → plugins/claude-code
 .agents/plugins/marketplace.json    Codex marketplace → plugins/codex
 gemini-extension.json, hooks/       Gemini CLI extension (it must sit at the repo root)
+plugins/antigravity/                Antigravity plugin (a folder of its own: next to package.json, npx would
+                                    run the checkout instead of the published package)
 plugins/claude-desktop/             manifest for the .mcpb desktop extension
 scripts/                            build the .mcpb, keep the plugin files in step with package.json
 ```

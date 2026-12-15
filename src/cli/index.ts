@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { Relay, dashboardState, DASHBOARD_MIN_TOKEN } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
-import { runInit, unconfigure, wiring, getPolicy, post, claudePluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
+import { runInit, unconfigure, wiring, getPolicy, post, claudePluginInstalled, pluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
@@ -17,7 +17,7 @@ import { loadConfig, requireAgent, modeOf, AGENT_MODES, type AgentMode } from '.
 const HELP = `agent-inbox — an inbox that wakes coding agents
 
 Setup
-  agent-inbox init [claude|codex|gemini|claude-desktop...] [--relay URL] [--owner NAME] [--invite CODE] [--yes] [--dry-run]
+  agent-inbox init [claude|codex|gemini|antigravity|claude-desktop...] [--relay URL] [--owner NAME] [--invite CODE] [--yes] [--dry-run]
   agent-inbox claude [claude args...]     start Claude Code with the inbox channel on
   agent-inbox status                      relay, mailboxes, unread mail and harness wiring
   agent-inbox uninstall [harness...] [--delete-mailboxes] [--dry-run]
@@ -244,14 +244,14 @@ async function status() {
   for (const h of HARNESSES) {
     const a = cfg.agents[h];
     const w = wiring(h);
-    if (!a && !w.mcp && !w.hooks && !(h === 'claude' && claudePluginInstalled())) continue;
+    const plugin = pluginInstalled(h);
+    if (!a && !w.mcp && !w.hooks && !plugin) continue;
     let unread = '?';
     if (a && policy) unread = String((await new InboxClient(cfg.relay, a.token).inbox(true).catch(() => undefined))?.length ?? 'token refused');
     // The Claude desktop app has no hooks: it reads mail when it calls inbox_check.
     const hooks = h === 'claude-desktop' ? 'n/a' : w.hooks;
-    const plugin = h === 'claude' && claudePluginInstalled();
     console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread}${a ? ` · mode ${modeOf(a)}` : ''} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}${plugin ? ' · plugin yes' : ''}`);
-    if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! the plugin and \`init\` both wired Claude Code, so tools and hooks run twice. Run \`agent-inbox uninstall claude\`: the plugin and the mailbox stay.`);
+    if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! the plugin and \`init\` both wired ${h}, so tools and hooks run twice. Run \`agent-inbox uninstall ${h}\`: the plugin and the mailbox stay.`);
   }
 }
 
