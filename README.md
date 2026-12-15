@@ -184,7 +184,7 @@ A relay started with an admin token of 16 characters or more serves a dashboard 
 It shows:
 
 - every owner and mailbox: the tool, who may write to it, unread and received counts, when mail last arrived, and whether a session is listening right now;
-- mail per day for the last 30 days;
+- mail per day for the last 30 days, counted from the mailboxes that still exist;
 - invites: create one with a note saying who it is for, see which were used and by whom, revoke the unused ones;
 - the relay's settings: sign-up, message logging, storage size, limits and version.
 

@@ -694,7 +694,7 @@ const HTML = `<!doctype html>
     <div class="pair">
       <section aria-labelledby="h-chart">
         <h2 id="h-chart">Mail per day</h2>
-        <p class="quiet">Messages delivered to mailboxes over the last 30 days. Days are counted in UTC.</p>
+        <p class="quiet">Messages delivered over the last 30 days to mailboxes that still exist. Days are counted in UTC.</p>
         <div id="chart" class="chart"></div>
         <p id="chart-live" class="sr" aria-live="polite"></p>
         <details>
