@@ -124,6 +124,15 @@ test('with the Claude Code plugin installed, init only makes the mailbox and `ag
   assert.match(withPlugin.out, /args: --dangerously-load-development-channels plugin:agent-inbox@agent-inbox --model x/);
   assert.match(withPlugin.out, /channel: 1/);
 
+  // Plugin and `init` wiring together: two servers would follow one mailbox and mail would be lost, so it refuses.
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'agent-inbox': { command: 'agent-inbox', args: ['mcp', '--agent', 'claude'] } } }));
+  const both = await cli(home, ['claude'], env);
+  assert.notEqual(both.code, 0);
+  assert.match(both.out, /Run `agent-inbox uninstall claude` first/);
+  assert.doesNotMatch(both.out, /args:/, 'Claude Code was not started');
+  assert.match((await cli(home, ['status'], env)).out, /tools and hooks run twice/);
+  writeFileSync(join(home, '.claude.json'), '{}');
+
   // Without the plugin it is the server that `init` added.
   const without = await cli(home, ['claude'], { PATH: env.PATH });
   assert.match(without.out, /args: --dangerously-load-development-channels server:agent-inbox/);
@@ -190,7 +199,9 @@ test('the Codex plugin: its own marketplace file, so Codex does not pick up the 
   const plugin = json(join(dir, '.codex-plugin', 'plugin.json'));
   assert.equal(plugin.name, market.plugins[0].name);
   assert.deepEqual(json(join(dir, plugin.mcpServers)).mcpServers['agent-inbox'], { command: 'npx', args: [...NPX, 'mcp', '--agent', 'codex'] });
-  assert.deepEqual(declaredHooks(join(dir, plugin.hooks)).map((h) => `${h.harness} ${h.event}`), ['codex SessionStart', 'codex UserPromptSubmit', 'codex Stop']);
+  // Codex finds hooks/hooks.json in a plugin by itself.
+  assert.equal(plugin.hooks, undefined);
+  assert.deepEqual(declaredHooks(join(dir, 'hooks', 'hooks.json')).map((h) => `${h.harness} ${h.event}`), ['codex SessionStart', 'codex UserPromptSubmit', 'codex Stop']);
 });
 
 test('every hook a plugin declares delivers waiting mail in that harness\'s own format', async () => {

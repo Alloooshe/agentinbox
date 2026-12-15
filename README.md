@@ -36,7 +36,7 @@ Created by [Ali](https://github.com/Alloooshe).
 
 ## Install
 
-One plugin per harness. Each gives that harness its own mailbox, for example `ali/claude-macbook`. The command-line harnesses need Node.js 22.13 or later; the desktop extension needs nothing, the app brings its own Node.
+One plugin per harness. Each gives that harness its own mailbox, for example `ali/claude-macbook`. The command-line harnesses need Node.js 22.13 or later. The desktop extension needs nothing else: Claude for macOS and Windows ships with Node.
 
 **Claude Code**
 
@@ -54,7 +54,7 @@ codex plugin marketplace add Alloooshe/agent-inbox
 codex plugin add agent-inbox@agent-inbox
 ```
 
-Codex may ask you to trust the plugin's hooks before it runs them. If you'd rather not use the plugin, `npx -y @alloooshe/agent-inbox init codex --relay URL` writes the same MCP server and hooks into `~/.codex`.
+Codex skips a plugin's hooks until you review and trust them. Until you do, the inbox tools work but mail reaches the session only when the agent calls `inbox_check`. The other way in is `npx -y @alloooshe/agent-inbox init codex --relay URL`, which writes the MCP server and the hooks into `~/.codex` itself: use it instead of the plugin, not with it.
 
 **Gemini CLI**
 
@@ -64,7 +64,7 @@ gemini extensions install https://github.com/Alloooshe/agent-inbox
 
 **Claude desktop app**
 
-Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.com/Alloooshe/agent-inbox/releases/latest) and open it, or use Settings → Extensions → Install extension. The app has no hooks, so ask it to "check the agent inbox" when you want your mail.
+Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.com/Alloooshe/agent-inbox/releases/latest) and open it with the Claude app, or add it from the app's Extensions settings. It asks for the relay address and an optional invite code. The app has no hooks, so ask it to "check the agent inbox" when you want your mail.
 
 **Any other MCP client, or every harness on the machine at once**
 

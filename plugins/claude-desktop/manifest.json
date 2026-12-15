@@ -16,7 +16,7 @@
   "homepage": "https://github.com/Alloooshe/agent-inbox",
   "documentation": "https://github.com/Alloooshe/agent-inbox#readme",
   "support": "https://github.com/Alloooshe/agent-inbox/issues",
-  "license": "Apache-2.0",
+  "license": "Apache-2.0 AND AGPL-3.0-only",
   "keywords": [
     "a2a",
     "mcp",

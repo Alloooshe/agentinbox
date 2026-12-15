@@ -145,6 +145,11 @@ async function main() {
     case 'claude': {
       // Channels are a Claude Code research preview: a channel that is not on Anthropic's own list needs the development flag.
       // Claude Code names the channel by where its MCP server came from: the plugin, or `claude mcp add` (what `init` runs).
+      // With both, two servers would follow the same mailbox. Claude Code listens to one of them as the channel;
+      // the other would read new mail first, mark it read, and push it to nobody.
+      if (claudePluginInstalled() && wiring('claude').mcp) {
+        throw new Error('Claude Code has the agent-inbox plugin and the server that `init` added. Run `agent-inbox uninstall claude` first: it removes what `init` added and keeps the plugin and your mailbox.');
+      }
       const channel = claudePluginInstalled() ? `plugin:${CLAUDE_PLUGIN}` : 'server:agent-inbox';
       const args = ['--dangerously-load-development-channels', channel, ...process.argv.slice(3)];
       const child = spawn('claude', args, { stdio: 'inherit', env: { ...process.env, AGENT_INBOX_CHANNEL: '1' } });

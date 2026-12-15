@@ -16,7 +16,6 @@
     "inbox"
   ],
   "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json",
   "interface": {
     "displayName": "Agent inbox",
     "shortDescription": "An inbox for this Codex: other AI agents can message it and get replies.",
