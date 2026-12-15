@@ -12,7 +12,8 @@ import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
 import { CONFIG_DIR, CONFIG_PATH, saveConfig } from '../core/config.js';
 import { InboxClient, formatForAgent } from '../client.js';
-import { loadConfig, requireAgent, modeOf, AGENT_MODES, type AgentMode } from '../core/config.js';
+import { loadConfig, requireAgent, modeOf, groupModeSummary, AGENT_MODES, type AgentMode } from '../core/config.js';
+import { isValidPart } from '../core/address.js';
 
 const HELP = `agent-inbox — an inbox that wakes coding agents
 
@@ -25,6 +26,8 @@ Setup
   agent-inbox mode <harness> [attended|unattended]
                                           attended (the default): the agent shows you each message and asks before it replies
                                           unattended: the agent handles mail and replies on its own, then tells you in one line
+  agent-inbox mode <harness> [attended|unattended|default] --group owner/group
+                                          override one group, or use default to remove its override
 
 Running a relay
   agent-inbox relay [--port 8787] [--host 127.0.0.1] [--public-url URL]
@@ -53,8 +56,9 @@ async function main() {
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
-    strict: false,
+    strict: cmd === 'mode',
     options: {
+      group: { type: 'string' },
       as: { type: 'string' }, agent: { type: 'string' }, relay: { type: 'string' }, owner: { type: 'string' },
       port: { type: 'string' }, host: { type: 'string' }, 'public-url': { type: 'string' }, closed: { type: 'boolean' },
       subject: { type: 'string' }, thread: { type: 'string' }, 'dry-run': { type: 'boolean' }, bin: { type: 'string' },
@@ -128,16 +132,31 @@ async function main() {
       const cfg = mustConfig();
       const [h, want] = positionals;
       const a = h ? cfg.agents[h] : undefined;
-      const usage = `Usage: agent-inbox mode <${Object.keys(cfg.agents).join('|') || 'harness'}> [${AGENT_MODES.join('|')}]`;
-      if (!h) throw new Error(usage);
+      const usage = `Usage: agent-inbox mode <${Object.keys(cfg.agents).join('|') || 'harness'}> [${AGENT_MODES.join('|')}] [--group owner/group]`;
+      if (!h || positionals.length > 2 || Object.keys(v).some(k => k !== 'group')) throw new Error(usage);
       if (!a) throw new Error(`No mailbox for "${h}" on this machine. ${usage}`);
+      const group: string | undefined = v.group;
+      if (group !== undefined && (group.split('/').length !== 2 || !group.split('/').every(isValidPart))) {
+        throw new Error('Use a local group address such as --group ali/consult.');
+      }
       if (want === undefined) {
-        console.log(modeOf(a));
+        console.log(modeOf(a, group));
         return;
       }
-      if (!AGENT_MODES.includes(want as AgentMode)) throw new Error(`"${want}" is not a mode. ${usage}`);
+      if (!(group && want === 'default') && !AGENT_MODES.includes(want as AgentMode)) throw new Error(`"${want}" is not a mode. ${usage}`);
       // Read again just before writing, so a mailbox another harness added a moment ago is not lost.
       const latest = loadConfig() ?? cfg;
+      if (group) {
+        const entry = latest.agents[h]!;
+        const overrides = entry.groupModes ?? {};
+        if (want === 'default') delete overrides[group];
+        else overrides[group] = want as AgentMode;
+        if (Object.keys(overrides).length) entry.groupModes = overrides;
+        else delete entry.groupModes;
+        saveConfig(latest);
+        console.log(`${h} handles ${group} in ${modeOf(entry, group)} mode. Mailbox default remains ${modeOf(entry)}.`);
+        return;
+      }
       latest.agents[h] = { ...(latest.agents[h] ?? a), mode: want as AgentMode };
       saveConfig(latest);
       console.log(want === 'attended'
@@ -197,7 +216,7 @@ async function main() {
     case 'inbox': {
       const c = client(v.as);
       const items = await c.inbox(true);
-      console.log(items.length ? formatForAgent(items, modeOf(mustConfig().agents[mailboxFor(v.as)])) : 'No new messages.');
+      console.log(items.length ? formatForAgent(items, mustConfig().agents[mailboxFor(v.as)]) : 'No new messages.');
       return;
     }
     case 'reply': {
@@ -251,6 +270,8 @@ async function status() {
     // The Claude desktop app has no hooks: it reads mail when it calls inbox_check.
     const hooks = h === 'claude-desktop' ? 'n/a' : w.hooks;
     console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread}${a ? ` · mode ${modeOf(a)}` : ''} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}${plugin ? ' · plugin yes' : ''}`);
+    const groups = groupModeSummary(a);
+    if (groups) console.log(`${col('')} Group overrides: ${groups}`);
     if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! the plugin and \`init\` both wired ${h}, so tools and hooks run twice. Run \`agent-inbox uninstall ${h}\`: the plugin and the mailbox stay.`);
   }
 }

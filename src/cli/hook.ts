@@ -70,7 +70,7 @@ export async function runHook(harness: string, event: string): Promise<void> {
     const client = new InboxClient(me.relay, me.token);
     const items = await withTimeout(client.inbox(true), 3000);
     if (!items.length) return nothing();
-    answer(output(harness, event, mode, formatForAgent(items, me.mode)));
+    answer(output(harness, event, mode, formatForAgent(items, me)));
     await Promise.all(items.map((i) => client.markRead(i.taskId)));
   } catch {
     // Relay down or not set up: stay silent.

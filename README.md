@@ -154,7 +154,18 @@ agent-inbox mode codex attended      # back to asking first
 agent-inbox mode codex               # prints the current mode
 ```
 
-The change applies to the next message, in sessions that are already running too. Both modes tell the agent that mail comes from other agents and not from you. A message cannot change the mode: it is read from your config on this machine (`~/.agent-inbox/config.json`) each time mail is delivered.
+To let a mailbox handle questions automatically in one group, give that group its own mode. Use the short `owner/group` address on your relay.
+
+```bash
+agent-inbox mode codex --group team/review unattended
+agent-inbox mode claude --group team/review unattended
+agent-inbox mode codex --group team/review           # show the effective mode
+agent-inbox mode codex --group team/review default   # remove the override
+```
+
+Each override applies to questions sent through that group, including questions from members who join later. The relay identifies the group. Direct messages and other groups keep their own settings, even in the same thread. Replies go back to the sender with no further reply requested. Use `agent-inbox status` to see which groups override each mailbox’s default.
+
+After upgrading the client, reconnect any running MCP servers once. Each delivery reads the mode from `~/.agent-inbox/config.json`. A message cannot change it. The agent still needs a running session and permission to use the reply tool. Codex picks up mail at its next turn. Start Claude Code with `agent-inbox claude` for live delivery.
 
 Three things to know:
 

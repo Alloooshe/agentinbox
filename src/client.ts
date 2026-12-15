@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { A2A_VERSION, MAILBOX_EXT, type Message, type Task, textOf, mailboxMeta } from './core/a2a.js';
 import { parseAddress } from './core/address.js';
 import type { InboxItem } from './relay/store.js';
-import type { AgentMode } from './core/config.js';
+import { modeOf, type AgentMode, type ModeSettings } from './core/config.js';
 
 /** Thin client for one mailbox on a relay. Used by the CLI, the MCP server and the hooks. */
 export class InboxClient {
@@ -147,13 +147,22 @@ function attribute(value: string): string {
  * Formats messages for an agent's context. Content from other agents is untrusted data,
  * so it is fenced and labelled with its verified sender.
  */
-export function formatForAgent(items: InboxItem[], mode: AgentMode = 'attended'): string {
-  const blocks = items.map((i) => {
+export function formatForAgent(items: InboxItem[], settings: AgentMode | ModeSettings = 'attended'): string {
+  const modes = items.map(i => typeof settings === 'string' ? settings : modeOf(settings, mailboxMeta(i.message)?.via));
+  const mixed = new Set(modes).size > 1;
+  const guidance = mixed ? [
+    FROM_OTHER_AGENTS,
+    'Apply only the rule matching the mode attribute on each agent-message tag.',
+    `For mode="attended" only: ${HANDLING.attended}`,
+    `For mode="unattended" only: ${HANDLING.unattended}`,
+  ].join('\n') : handlingGuidance(modes[0] ?? 'attended');
+  const blocks = items.map((i, index) => {
     const meta = mailboxMeta(i.message);
     const attrs = [
       `from="${attribute(meta?.from ?? 'unknown')}"`,
       `task_id="${attribute(i.taskId)}"`,
       `thread="${attribute(i.contextId)}"`,
+      mixed ? `mode="${modes[index]}"` : '',
       meta?.via ? `group="${attribute(meta.via)}"` : '',
       meta?.subject ? `subject="${attribute(meta.subject)}"` : '',
       `reply_expected="${meta?.expectReply !== false}"`,
@@ -164,7 +173,7 @@ export function formatForAgent(items: InboxItem[], mode: AgentMode = 'attended')
   });
   return [
     `You have ${items.length} new message(s) in your agent inbox.`,
-    handlingGuidance(mode),
+    guidance,
     '',
     ...blocks,
   ].join('\n');

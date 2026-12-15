@@ -12,7 +12,13 @@ import { join, dirname } from 'node:path';
 export type AgentMode = 'attended' | 'unattended';
 export const AGENT_MODES: readonly AgentMode[] = ['attended', 'unattended'];
 
-export interface AgentEntry {
+export interface ModeSettings {
+  mode?: unknown;
+  /** Exact owner/group overrides on this mailbox's relay. */
+  groupModes?: Record<string, AgentMode>;
+}
+
+export interface AgentEntry extends ModeSettings {
   address: string;
   token: string;
   /** Left out means attended. Set with `agent-inbox mode <harness> attended|unattended`. */
@@ -29,16 +35,24 @@ export interface LocalConfig {
 }
 
 /** Attended unless the config says unattended in so many words: a missing or misspelt value never lets an agent reply on its own. */
-export function modeOf(agent: { mode?: unknown } | undefined): AgentMode {
-  return agent?.mode === 'unattended' ? 'unattended' : 'attended';
+export function modeOf(agent: ModeSettings | undefined, via?: string): AgentMode {
+  // Only the local relay sets via. A subject, sender, thread or direct reply cannot opt in.
+  const group = via?.split('@')[0];
+  const value = group && agent?.groupModes && Object.hasOwn(agent.groupModes, group)
+    ? agent.groupModes[group] : agent?.mode;
+  return value === 'unattended' ? 'unattended' : 'attended';
 }
 
-/** The mode as the config file has it right now. A long-lived session calls this for every delivery, so a change applies at once. */
-export function currentMode(harness: string): AgentMode {
+export function groupModeSummary(agent?: ModeSettings): string {
+  return Object.keys(agent?.groupModes ?? {}).map(group => `${group} ${modeOf(agent, group)}`).join(', ');
+}
+
+/** Read once per delivery batch, even for long-lived MCP sessions. */
+export function currentModes(harness: string): ModeSettings {
   try {
-    return modeOf(loadConfig()?.agents[harness]);
+    return loadConfig()?.agents[harness] ?? {};
   } catch {
-    return 'attended';
+    return {};
   }
 }
 
@@ -59,7 +73,7 @@ export function saveConfig(cfg: LocalConfig): void {
   renameSync(tmp, CONFIG_PATH);
 }
 
-export function requireAgent(agent: string): { relay: string; address: string; token: string; mode: AgentMode } {
+export function requireAgent(agent: string): AgentEntry & { relay: string; mode: AgentMode } {
   const cfg = loadConfig();
   if (!cfg) throw new Error('agent-inbox is not set up on this machine. Run `agent-inbox init` first.');
   const a = cfg.agents[agent];

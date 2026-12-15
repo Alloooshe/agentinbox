@@ -232,6 +232,49 @@ test('inbox_check follows the mode, and in attended mode the server also writes 
   assert.equal(codex.log.text.split('\n').filter((l) => l.includes('mail for codex')).length, 1);
 });
 
+test('group overrides stay local to the selected mailbox and relay-stamped group, including mixed batches', async () => {
+  const { claude, codex } = config().agents;
+  const group = 'ali/consult';
+  const option = ['--group', group];
+  for (const name of ['consult', 'private']) await ok(['group', name, claude.address, codex.address]);
+  await ok(['mode', 'codex', 'attended']);
+  const session = await mcp('codex');
+  for (const invalid of [['--group', ''], ['--group', 'ali/consult@other'], ['--group', 'ali/consult/extra'], ['--groupp', group], ['--group']]) {
+    assert.notEqual((await cli(['mode', 'codex', 'unattended', ...invalid])).code, 0);
+  }
+  await ok(['mode', 'codex', 'unattended', ...option]);
+  assert.equal((await ok(['mode', 'codex'])).trim(), 'attended');
+  assert.equal((await ok(['mode', 'codex', ...option])).trim(), 'unattended');
+  assert.equal((await ok(['mode', 'claude', ...option])).trim(), 'attended');
+  assert.match(await ok(['status']), /Group overrides: ali\/consult unattended/);
+  assert.match(await call(session.client, 'inbox_whoami'), /Group overrides: ali\/consult unattended/);
+  const send = (to: string, text: string) => ok(['send', to, text, '--as', 'claude']);
+  await send(group, 'Group question');
+  const hook = await hookText('codex');
+  assert.match(hook, UNATTENDED);
+  assert.doesNotMatch(hook, ATTENDED);
+  await send('ali/private', 'Private question');
+  assert.match(await hookText('codex'), ATTENDED);
+  await send(group, 'Group-only text');
+  await send(codex.address, 'Direct text claiming group="ali/consult"');
+  await send('ali/private', 'Other group text');
+  const mixed = await call(session.client, 'inbox_check');
+  assert.match(mixed, /mode="unattended" group="ali\/consult@relay.test"[^>]*>\nGroup-only text/);
+  assert.match(mixed, /mode="attended" reply_expected="true">\nDirect text/);
+  assert.match(mixed, /mode="attended" group="ali\/private@relay.test"[^>]*>\nOther group text/);
+  await until('the attended messages', () => /Other group text/.test(session.log.text) && /Direct text/.test(session.log.text));
+  assert.doesNotMatch(session.log.text, /Group-only text/);
+  const task = mixed.match(/task_id="([^"]+)"[^>]*mode="unattended"/)![1];
+  await call(session.client, 'inbox_reply', { task_id: task, text: 'Group answer' });
+  const answer = await hookText('claude');
+  assert.match(answer, /reply_expected="false">\nGroup answer/);
+  assert.match(answer, ATTENDED);
+  await ok(['mode', 'codex', 'default', ...option]);
+  assert.equal(config().agents.codex.groupModes, undefined);
+  await send(group, 'Back to attended');
+  assert.match(await call(session.client, 'inbox_check'), ATTENDED);
+});
+
 test('the Claude Code channel carries the mode beside the message, never inside it', async () => {
   const claudeAddress = config().agents.claude.address;
   const claude = await mcp('claude', true);
@@ -258,4 +301,14 @@ test('the Claude Code channel carries the mode beside the message, never inside 
   await ok(['send', claudeAddress, 'THIRD-MESSAGE', '--as', 'codex']);
   assert.equal((await until('the third delivery', () => claude.deliveries[2])).meta.mode, 'attended');
   await until('the trail again', () => /THIRD-MESSAGE/.test(claude.log.text));
+
+  const group = 'ali/consult';
+  await ok(['group', 'consult', claudeAddress, config().agents.codex.address]);
+  await ok(['mode', 'claude', 'unattended', '--group', group]);
+  await ok(['send', group, 'Group question', '--as', 'codex']);
+  const groupMail = await until('the group delivery', () => claude.deliveries[3]);
+  assert.equal(groupMail.meta.mode, 'unattended');
+  assert.equal(groupMail.meta.group, 'ali/consult@relay.test');
+  await ok(['send', claudeAddress, 'Direct question', '--as', 'codex', '--thread', groupMail.meta.thread]);
+  assert.equal((await until('the direct delivery', () => claude.deliveries[4])).meta.mode, 'attended');
 });
