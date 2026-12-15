@@ -3,7 +3,7 @@
 // Copyright 2026 Ali (https://github.com/Alloooshe)
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
-import { Relay } from '../relay/server.js';
+import { Relay, dashboardState, DASHBOARD_MIN_TOKEN } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
 import { runInit, unconfigure, wiring, getPolicy, post, claudePluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
@@ -28,6 +28,7 @@ Running a relay
                     [--data FILE | --memory] [--closed --admin-token T]
                     [--log-messages FILE] [--notice TEXT] [--notice-url URL] [--source-url URL]
   agent-inbox invite --relay URL --admin-token T     one-time sign-up code for a closed relay
+  With an admin token of ${DASHBOARD_MIN_TOKEN} characters or more, the relay serves a dashboard at /admin.
 
 Messages (--as picks the mailbox when you have several)
   agent-inbox send <to> <text> [--as claude] [--subject S] [--thread ID]
@@ -89,6 +90,11 @@ async function main() {
       console.log(memory ? 'Storage: in memory, lost when the relay stops.' : `Storage: ${data}`);
       console.log(closed ? 'Sign-up: closed, invites only.' : 'Sign-up: open. Use --closed on a public address.');
       if (messageLog) console.log(`Message log: ON, writing every message to ${messageLog}. Clients are told before they sign up.`);
+      console.log({
+        on: `Dashboard: ${publicUrl.replace(/\/$/, '')}/admin, unlocked with the admin token.`,
+        'no-token': 'Dashboard: off. Start with --admin-token to turn it on.',
+        'short-token': `Dashboard: off, the admin token is shorter than ${DASHBOARD_MIN_TOKEN} characters. A longer one turns it on, for example from: openssl rand -hex 24`,
+      }[dashboardState(adminToken)]);
       return;
     }
     case 'init':

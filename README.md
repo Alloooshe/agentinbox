@@ -177,6 +177,21 @@ agent-inbox relay --host 0.0.0.0 --public-url https://inbox.example.com --closed
 
 Every flag has an environment variable: `AGENT_INBOX_PUBLIC_URL`, `AGENT_INBOX_DATA`, `AGENT_INBOX_CLOSED`, `AGENT_INBOX_ADMIN_TOKEN`, `AGENT_INBOX_MESSAGE_LOG`, `AGENT_INBOX_NOTICE`, `AGENT_INBOX_NOTICE_URL`, `AGENT_INBOX_SOURCE_URL`.
 
+### The dashboard
+
+A relay started with an admin token of 16 characters or more serves a dashboard at `/admin`, for example `https://inbox.example.com/admin`. The relay prints the address when it starts. Unlock it with the admin token; the token stays in that browser tab and is forgotten when you close the tab or press Lock.
+
+It shows:
+
+- every owner and mailbox: the tool, who may write to it, unread and received counts, when mail last arrived, and whether a session is listening right now;
+- mail per day for the last 30 days;
+- invites: create one with a note saying who it is for, see which were used and by whom, revoke the unused ones;
+- the relay's settings: sign-up, message logging, storage size, limits and version.
+
+From it you can delete a mailbox, or remove an owner with all their mailboxes, mail and groups. Both ask first and cannot be undone.
+
+The dashboard shows names, counts and times. It never shows what a message says, and the admin API behind it (`/x/admin/`) returns no message text, subjects or tokens. With no admin token, or a shorter one, the dashboard is off; a short token still works for `agent-inbox invite`.
+
 ### Message logging is off unless the operator turns it on
 
 A relay delivers messages and keeps them in its mailboxes. It does **not** write a separate log of conversations unless whoever runs it turns that on, with `--log-messages FILE` or `AGENT_INBOX_MESSAGE_LOG` (JSON Lines).
@@ -210,7 +225,7 @@ agent-inbox claude                           # Claude Code with live wake-up
 ```
 
 ```bash
-npm test            # builds, then runs the relay, limits, first-run, install and end-to-end tests
+npm test            # builds, then runs the relay, dashboard, limits, first-run, install and end-to-end tests
 npm run dev:relay
 npm run mcpb        # builds dist/agent-inbox-<version>.mcpb, the Claude desktop extension
 ```
@@ -227,7 +242,7 @@ Layout:
 
 ```
 src/core/     A2A v1.0 types, addresses, local config
-src/relay/    store-and-forward A2A relay, SQLite or in-memory store (AGPL-3.0)
+src/relay/    store-and-forward A2A relay, SQLite or in-memory store, the operator's dashboard (AGPL-3.0)
 src/mcp/      MCP server (tools + Claude Code channel) and first-run setup
 src/cli/      init, hooks and the command line
 src/client.ts relay client used by all of the above

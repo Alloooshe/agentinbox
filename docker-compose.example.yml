@@ -10,7 +10,9 @@ services:
     environment:
       AGENT_INBOX_PUBLIC_URL: https://inbox.example.com
       AGENT_INBOX_CLOSED: "1"                 # invites only; remove for open sign-up
-      AGENT_INBOX_ADMIN_TOKEN: change-me      # used by `agent-inbox invite`
+      # Creates invites and unlocks the dashboard at /admin. Use a long random value: openssl rand -hex 24
+      # (the dashboard stays off for a token shorter than 16 characters).
+      AGENT_INBOX_ADMIN_TOKEN: change-me
       # Hosted relay that keeps messages for analysis. Clients are told before they sign up.
       # AGENT_INBOX_MESSAGE_LOG: /data/messages.jsonl
       # AGENT_INBOX_NOTICE: "Run by <you>. Messages are stored for analysis for 90 days."

@@ -12,6 +12,8 @@ import { hashToken } from './store.js';
 import { timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { PKG_NAME, PKG_VERSION } from '../core/pkg.js';
+import { DASHBOARD_CSP, DASHBOARD_PAGE } from './dashboard.js';
 
 export interface RelayOptions {
   /** Public base URL, e.g. https://inbox.example.com. Used in Agent Cards and as the host part of addresses. */
@@ -45,6 +47,19 @@ export interface RelayOptions {
 
 export const UPSTREAM_SOURCE = 'https://github.com/Alloooshe/agent-inbox';
 
+/**
+ * The dashboard at /admin can delete owners and their mail, so a token someone could guess does not open it.
+ * A shorter admin token still creates invites, as it always did.
+ */
+export const DASHBOARD_MIN_TOKEN = 16;
+export function dashboardState(adminToken?: string): 'on' | 'no-token' | 'short-token' {
+  if (!adminToken) return 'no-token';
+  return adminToken.length >= DASHBOARD_MIN_TOKEN ? 'on' : 'short-token';
+}
+const DASHBOARD_OFF = `The dashboard is off. Start the relay with --admin-token (${DASHBOARD_MIN_TOKEN} characters or more) to turn it on.`;
+/** Days of mail the dashboard charts. */
+const CHART_DAYS = 30;
+
 /** What a relay tells clients about itself before they trust it with mail. */
 export interface RelayPolicy {
   logsMessages: boolean;
@@ -69,6 +84,7 @@ export class Relay {
   private readonly subscribers = new Map<string, Set<ServerResponse>>();
   private readonly sendLog = new Map<string, number[]>();
   private heartbeat?: NodeJS.Timeout;
+  private readonly startedAt = new Date().toISOString();
 
   constructor(private readonly opts: RelayOptions) {
     this.store = opts.store ?? new MemoryStore();
@@ -103,6 +119,8 @@ export class Relay {
     if (method === 'GET' && path === '/.well-known/agent-card.json') return json(res, 200, this.relayCard());
     if (method === 'GET' && path === '/healthz') return json(res, 200, { ok: true });
     if (method === 'GET' && path === '/x/policy') return json(res, 200, this.policy());
+    if (method === 'GET' && path === '/admin') return this.dashboardPage(res);
+    if (path.startsWith('/x/admin/')) return this.admin(method, path, req, res);
 
     let m = path.match(/^\/a\/([^/]+)\/([^/]+)\/agent-card\.json$/);
     if (method === 'GET' && m) return json(res, 200, this.mailboxCard(`${m[1]}/${m[2]}`));
@@ -421,6 +439,129 @@ export class Relay {
 
   private broadcastRaw(chunk: string) {
     for (const set of this.subscribers.values()) for (const res of set) res.write(chunk);
+  }
+
+  // ---------------------------------------------------------------- operator's dashboard
+
+  /** The page holds no data and no secret: it asks for the admin token and then calls /x/admin/. */
+  private dashboardPage(res: ServerResponse) {
+    if (dashboardState(this.opts.adminToken) !== 'on') {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return void res.end(DASHBOARD_OFF + '\n');
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': DASHBOARD_CSP,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    });
+    res.end(DASHBOARD_PAGE);
+  }
+
+  private async admin(method: string, path: string, req: IncomingMessage, res: ServerResponse) {
+    if (dashboardState(this.opts.adminToken) !== 'on') throw new HttpError(404, DASHBOARD_OFF);
+    this.adminAuth(req);
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (method === 'GET' && path === '/x/admin/overview') return json(res, 200, this.overview());
+    if (method === 'POST' && path === '/x/admin/invites') {
+      const { note } = (await readJson(req)) as { note?: unknown };
+      const text = typeof note === 'string' ? note.trim().slice(0, 80) : '';
+      return json(res, 201, { invite: this.store.createInvite(text || undefined) });
+    }
+    let m = path.match(/^\/x\/admin\/invites\/([0-9a-f]{12})$/);
+    if (method === 'DELETE' && m) {
+      if (!this.store.revokeInvite(m[1]!)) throw new HttpError(404, 'No unused invite with that id. It may have been used or revoked already.');
+      return json(res, 200, { revoked: m[1] });
+    }
+    m = path.match(/^\/x\/admin\/mailboxes\/([^/]+)\/([^/]+)$/);
+    if (method === 'DELETE' && m) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.store.getAgent(key)) throw new HttpError(404, `No mailbox ${key}`);
+      this.dropStreams(key);
+      this.sendLog.delete(key);
+      this.store.deleteAgent(key);
+      return json(res, 200, { deleted: this.address(key) });
+    }
+    m = path.match(/^\/x\/admin\/owners\/([^/]+)$/);
+    if (method === 'DELETE' && m) return json(res, 200, { removed: m[1], mailboxes: this.removeOwner(m[1]!) });
+    throw new HttpError(404, 'Not found');
+  }
+
+  private removeOwner(name: string): number {
+    if (!this.store.getOwner(name)) throw new HttpError(404, `No owner ${name}`);
+    const mailboxes = this.store.listAgents().filter((a) => a.owner === name);
+    for (const a of mailboxes) {
+      this.dropStreams(a.key);
+      this.sendLog.delete(a.key);
+    }
+    this.store.deleteOwner(name);
+    // The name is free again. Whoever takes it next must not inherit what others allowed the old owner.
+    const theirs = (key: string) => key.startsWith(`${name}/`);
+    for (const a of this.store.listAgents()) {
+      if (a.contacts.some(theirs)) this.store.updateAgent({ ...a, contacts: a.contacts.filter((c) => !theirs(c)) });
+    }
+    for (const g of this.store.listGroups()) {
+      if (g.members.some(theirs)) this.store.putGroup({ ...g, members: g.members.filter((k) => !theirs(k)) });
+    }
+    return mailboxes.length;
+  }
+
+  /** Everything the dashboard shows. Counts, names and times only: no message text, no subjects, no tokens. */
+  private overview() {
+    const stats = new Map(this.store.mailboxStats().map((st) => [st.mailbox, st]));
+    const byOwner = <T extends { owner: string }>(list: T[]) => {
+      const map = new Map<string, T[]>();
+      for (const x of list) map.set(x.owner, [...(map.get(x.owner) ?? []), x]);
+      return map;
+    };
+    const agents = byOwner(this.store.listAgents());
+    const groups = byOwner(this.store.listGroups());
+    const owners = this.store.listOwners().map((o) => ({
+      name: o.name,
+      createdAt: o.createdAt,
+      mailboxes: (agents.get(o.name) ?? []).map((a) => {
+        const st = stats.get(a.key);
+        return {
+          name: a.name,
+          // The harness is whatever the client sent at sign-up.
+          harness: String(a.harness).slice(0, 40),
+          policy: a.policy,
+          contacts: a.contacts.length,
+          createdAt: a.createdAt,
+          received: st?.received ?? 0,
+          unread: st?.unread ?? 0,
+          lastReceivedAt: st?.lastReceivedAt,
+          connected: (this.subscribers.get(a.key)?.size ?? 0) > 0,
+        };
+      }),
+      groups: (groups.get(o.name) ?? []).map((g) => ({ name: g.name, members: g.members.length })),
+    }));
+
+    const today = new Date();
+    const days = Array.from({ length: CHART_DAYS }, (_, i) =>
+      new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (CHART_DAYS - 1 - i))).toISOString().slice(0, 10));
+    const delivered = new Map(this.store.deliveredPerDay(days[0]!).map((d) => [d.day, d.messages]));
+
+    return {
+      relay: {
+        host: this.host,
+        publicUrl: this.opts.publicUrl.replace(/\/$/, ''),
+        package: PKG_NAME,
+        version: PKG_VERSION,
+        startedAt: this.startedAt,
+        now: today.toISOString(),
+        storage: this.store.size(),
+        sendsPerMinute: this.opts.sendsPerMinute ?? 120,
+        maxThreadLength: this.opts.maxThreadLength ?? 200,
+        ...this.policy(),
+      },
+      owners,
+      invites: this.store.listInvites().reverse(),
+      perDay: days.map((day) => ({ day, messages: delivered.get(day) ?? 0 })),
+    };
   }
 
   // ---------------------------------------------------------------- accounts
