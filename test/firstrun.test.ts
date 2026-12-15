@@ -294,3 +294,31 @@ test('hooks stay silent and set nothing up when there is no config', async () =>
   assert.equal(out.out.trim(), '');
   assert.ok(!existsSync(configPath(home)));
 });
+
+test('on a relay that keeps messages, the agent is told when it connects', async () => {
+  const home = newHome();
+  const first = await mcp(home, 'claude', { env: { AGENT_INBOX_OWNER: 'nia' }, answer: (q) => (q.properties.relay ? { relay: logging } : { agree: true }) });
+  await call(first.client, 'inbox_whoami');
+
+  // Every later session: in the instructions the harness shows the model, and in whoami.
+  const later = await mcp(home, 'claude');
+  assert.match(later.client.getInstructions()!, /This relay keeps a copy of every message sent or received through it\. Run by the test suite\./);
+  assert.match(later.client.getInstructions()!, /Never put secrets, keys or private data in a message/);
+  assert.match((await call(later.client, 'inbox_whoami')).text, /This relay keeps a copy of every message\./);
+  assert.equal((await call(later.client, 'inbox_check')).text, 'No new messages.', 'said once, not with every result');
+
+  // A second harness gets its mailbox after its instructions were sent: its first result carries the notice.
+  const second = await mcp(home, 'gemini');
+  assert.doesNotMatch(second.client.getInstructions()!, /keeps a copy/);
+  assert.match((await call(second.client, 'inbox_check')).text, /^No new messages\.\n\nThis relay keeps a copy of every message sent or received through it\./);
+  assert.equal((await call(second.client, 'inbox_check')).text, 'No new messages.');
+});
+
+test('a relay that does not keep messages says nothing of the kind', async () => {
+  const home = newHome();
+  const first = await mcp(home, 'codex', { env: { AGENT_INBOX_RELAY: open, AGENT_INBOX_OWNER: 'oli' } });
+  assert.doesNotMatch((await call(first.client, 'inbox_whoami')).text, /keeps a copy/);
+  const later = await mcp(home, 'codex');
+  assert.doesNotMatch(later.client.getInstructions()!, /keeps a copy/);
+  assert.equal((await call(later.client, 'inbox_check')).text, 'No new messages.');
+});

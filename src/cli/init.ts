@@ -116,9 +116,9 @@ export async function runInit(opts: InitOptions): Promise<void> {
 
 export interface RelayPolicy { logsMessages: boolean; notice?: string; noticeUrl?: string; openSignup?: boolean }
 
-export async function getPolicy(relay: string): Promise<RelayPolicy | undefined> {
+export async function getPolicy(relay: string, timeoutMs = 5000): Promise<RelayPolicy | undefined> {
   try {
-    const res = await fetch(relay + '/x/policy', { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(relay + '/x/policy', { signal: AbortSignal.timeout(timeoutMs) });
     return res.ok ? ((await res.json()) as RelayPolicy) : undefined;
   } catch {
     return undefined;

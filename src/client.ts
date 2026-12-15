@@ -62,7 +62,7 @@ export class InboxClient {
   }
 
   whoami() {
-    return this.call<{ address: string; harness: string; policy: string; contacts: string[] }>('/x/whoami');
+    return this.call<{ address: string; harness: string; policy: string; contacts: string[]; relay?: { logsMessages?: boolean; notice?: string; noticeUrl?: string } }>('/x/whoami');
   }
 
   /**
