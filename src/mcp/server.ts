@@ -127,6 +127,12 @@ export async function runMcpServer(agentId: string): Promise<void> {
   const firstRunOnce = () => (running ??= firstRun().finally(() => { running = undefined; }));
 
   server.oninitialized = () => {
+    // One line for the harness's MCP log: enough to see why mail is not arriving.
+    const c = server.getClientVersion();
+    console.error(
+      `agent-inbox ${PKG_VERSION}: ${agentId} mailbox ${me?.address ?? 'not set up'}, client ${c?.name ?? 'unknown'} ${c?.version ?? ''}, ` +
+      `setup dialog ${server.getClientCapabilities()?.elicitation?.form ? 'yes' : 'no'}, channel ${channelMode ? 'on' : 'off'}`,
+    );
     if (!client) void firstRunOnce().catch((e) => console.error(`agent-inbox: setup failed: ${(e as Error).message}`));
   };
 
