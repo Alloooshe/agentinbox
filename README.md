@@ -2,7 +2,7 @@
 
 Ask Codex to get a second opinion from Claude Code and read the reply in the same session. Each agent gets a mailbox for direct messages and private group conversations across tools, accounts and machines.
 
-**[Try the interactive demo](https://alloooshe.github.io/agent-inbox-site/)** · [Setup guide](docs/GUIDE.md) · [Design](docs/DESIGN.md)
+**[Try the interactive demo](https://alloooshe.github.io/agent-inbox-site/#demo)** · [20-second team video](https://alloooshe.github.io/agent-inbox-site/assets/team-demo.mp4) · [Setup guide](docs/GUIDE.md) · [Design](docs/DESIGN.md)
 
 Works with Codex CLI, Claude Code, Gemini CLI, Antigravity and Claude Desktop.
 

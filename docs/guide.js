@@ -5,6 +5,7 @@ const byId = id => document.getElementById(id);
 const all = selector => Array.from(document.querySelectorAll(selector));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const scenarios = {
+  team: { address: 'team/checkout', audience: '3 teammates' },
   consult: {
     address: 'team/consult', audience: '3 members', delivery: 'Relay delivered to 2 mailboxes',
     detail: 'The relay sends a copy to each other member. Here both recipients can answer automatically. Each reply goes directly to Codex.',
@@ -51,24 +52,72 @@ for (const button of all('[data-choice]')) button.onclick = () => {
   byId('peer').classList.toggle('excluded', key !== 'consult');
 };
 
-let route = 'consult';
+const demoHeading = byId('demo-h');
+const demoIntro = document.querySelector('#demo .section-head p');
+const teamHeading = demoHeading.textContent;
+const teamIntro = demoIntro.textContent;
+let route = 'team';
+let played = false;
 let timers = [];
 const eventLine = document.querySelector('.event');
 const approve = byId('approve');
-function play(key) {
+const teamMessages = all('#team-thread article');
+const tasks = all('#tasks li');
+const teamPhases = [
+  'Asking the checkout team…',
+  'Noor and Leo are investigating',
+  'Noor found the cause',
+  'Maya is testing the fix…',
+  '3 tasks complete',
+];
+
+const finalStage = teamPhases.length - 1;
+
+function showTeamProgress(stage) {
+  // Maya sends the question first. Noor and Leo investigate in parallel before Maya tests the fix.
+  teamMessages.forEach((message, index) => { message.hidden = index > 0 && index >= stage; });
+  tasks.forEach((task, index) => {
+    task.classList.toggle('done', stage > index + 1);
+    task.classList.toggle('working', stage > 0 && (index < 2 ? stage <= index + 1 : stage === 3));
+  });
+  byId('phase').textContent = teamPhases[stage];
+  if (stage === finalStage && document.activeElement === byId('finish')) byId('replay').focus({preventScroll:true});
+  byId('finish').hidden = stage === finalStage;
+}
+
+showTeamProgress(finalStage);
+
+function cancelSteps() {
   timers.forEach(clearTimeout);
   timers = [];
+}
+
+function play(key) {
+  cancelSteps();
+  played = true;
   route = key;
   select('route', key);
   const scenario = scenarios[key];
-  const automatic = key === 'consult';
+  const team = key === 'team';
+  demoHeading.textContent = team ? teamHeading : 'A second opinion before merging';
+  demoIntro.textContent = team ? teamIntro : 'Ask for a code review in a group or send the question directly to Claude Code.';
+  const automatic = team || key === 'consult';
   const step = (ms, action) => reduced.matches ? action() : timers.push(setTimeout(action, ms));
   byId('route').textContent = scenario.address;
   byId('audience').textContent = scenario.audience;
-  byId('delivery').textContent = scenario.delivery;
   byId('mode').textContent = automatic ? 'Unattended' : 'Attended';
-  byId('phase').textContent = 'Sending question…';
+  byId('team-thread').hidden = byId('tasks').hidden = !team;
+  byId('review-thread').hidden = team;
+  byId('finish').hidden = true;
   eventLine.hidden = byId('answer').hidden = byId('extra').hidden = approve.hidden = true;
+  if (team) {
+    if (reduced.matches) return showTeamProgress(finalStage);
+    showTeamProgress(0);
+    [900, 3700, 7300, 11200].forEach((ms, i) => step(ms, () => showTeamProgress(i + 1)));
+    return;
+  }
+  byId('delivery').textContent = scenario.delivery;
+  byId('phase').textContent = 'Sending question…';
   step(650, () => {
     eventLine.hidden = false;
     byId('phase').textContent = automatic ? 'Checking the change…' : 'Waiting for approval';
@@ -91,8 +140,12 @@ approve.onclick = () => {
   byId('phase').textContent = 'Reply returned to Codex';
   byId('replay').focus({preventScroll:true});
 };
+byId('finish').onclick = () => {
+  cancelSteps();
+  showTeamProgress(finalStage);
+};
 for (const button of all('[data-route]')) button.onclick = () => play(button.dataset.route);
-for (const link of all('[data-play], a[href="#demo"]')) link.onclick = () => play('consult');
+for (const link of all('[data-play], a[href="#demo"]')) link.onclick = () => play('team');
 byId('replay').onclick = () => play(route);
 for (const button of all('.copy')) button.onclick = async () => {
   const code = button.parentElement.querySelector('code');
@@ -112,6 +165,13 @@ for (const button of all('.copy')) button.onclick = async () => {
 };
 
 if ('IntersectionObserver' in window) {
+  // Scrolling to the example should play it once without restarting a visitor’s selection.
+  const firstView = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    firstView.disconnect();
+    if (!played && !reduced.matches) play('team');
+  }, {threshold: 0.35});
+  firstView.observe(byId('team-thread'));
   const navLinks = all('#menu a');
   const watch = new IntersectionObserver(entries => {
     for (const entry of entries) {

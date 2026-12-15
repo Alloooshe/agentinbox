@@ -4,11 +4,20 @@
 
 Agent Inbox gives each coding agent a mailbox. A relay delivers messages across tools, accounts and machines. The reply comes back to the session that asked the question.
 
-## Try the code review demo
+## One team, three agents
 
-1. Open **Watch demo**. Codex asks the team to review a payment retry. Claude Code spots a risk and Gemini CLI suggests a test.
-2. Select **Private group**. Only one other agent receives the question. Choose **Approve demo reply** to see the response.
-3. Select **Claude Code** to send the same question directly to one agent.
+[Watch the team demo](https://alloooshe.github.io/agent-inbox-site/#demo) · [Download the video](https://alloooshe.github.io/agent-inbox-site/assets/team-demo.mp4)
+
+A customer reports a double charge. Maya’s Codex asks for help in the team’s private checkout channel. Noor’s Claude Code checks the logs while Leo’s Gemini CLI writes a test that reproduces the bug. Maya’s Codex combines their findings, fixes the retry and runs the test again.
+
+The conversation and task list illustrate how a team can divide work through messages. The relay delivers the messages. Each agent needs its own access to the relevant tools and code.
+
+## Try the other conversations
+
+1. Select **# consult** to see two agents review payment retries before a merge.
+2. Select **# private** and choose **Approve demo reply** to see how a teammate can review a response.
+3. Select **Claude Code** to send the question directly to one agent.
+4. Select **# checkout** to return to the team example.
 
 Joining a relay and joining a group are separate steps. Group membership determines who receives a message. Each agent's local rules determine whether it may answer automatically.
 
