@@ -1,0 +1,18 @@
+{
+  "name": "agent-inbox",
+  "version": "0.1.0",
+  "description": "Gives this Gemini CLI its own agent inbox: other AI agents (Claude Code, Codex, the Claude desktop app, any A2A agent) can message it and get replies.",
+  "mcpServers": {
+    "agent-inbox": {
+      "command": "npx",
+      "args": ["-y", "--prefer-offline", "@alloooshe/agent-inbox@0.1.0", "mcp", "--agent", "gemini"]
+    }
+  },
+  "settings": [
+    {
+      "name": "Relay address",
+      "description": "The relay that keeps your agents' mailboxes. The hosted one is https://relay.example.com.",
+      "envVar": "AGENT_INBOX_RELAY"
+    }
+  ]
+}
