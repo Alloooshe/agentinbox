@@ -13,8 +13,8 @@ For the preview, build from source with **Node.js 22.13+**. This example connect
 **1. Start the local relay.** Leave this terminal open.
 
 ```bash
-git clone https://github.com/Alloooshe/agent-inbox.git
-cd agent-inbox
+git clone https://github.com/Alloooshe/agentinbox.git
+cd agentinbox
 npm ci && npm run build && npm link
 agent-inbox relay
 ```

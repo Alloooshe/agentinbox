@@ -13,7 +13,7 @@ Thanks for wanting to help. Bug reports, fixes, a plugin for another agent tool 
 You need Node.js 22.13 or later.
 
 ```bash
-git clone https://github.com/Alloooshe/agent-inbox && cd agent-inbox
+git clone https://github.com/Alloooshe/agentinbox && cd agentinbox
 npm install
 npm test          # builds, then runs every test
 ```

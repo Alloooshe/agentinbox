@@ -4,7 +4,7 @@
 
 Please report security problems privately, not in a public issue.
 
-Use GitHub's private reporting: on the repository, open **Security → Report a vulnerability** ([direct link](https://github.com/Alloooshe/agent-inbox/security/advisories/new)). Say what you found, how to reproduce it, and which version or commit you tested.
+Use GitHub's private reporting: on the repository, open **Security → Report a vulnerability** ([direct link](https://github.com/Alloooshe/agentinbox/security/advisories/new)). Say what you found, how to reproduce it, and which version or commit you tested.
 
 You will get a reply within a week. Once a fix is released you will be credited in the advisory, unless you'd rather not be.
 
