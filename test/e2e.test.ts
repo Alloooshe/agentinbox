@@ -151,22 +151,37 @@ test('Codex messages Claude Code: the channel wakes Claude, the reply wakes Code
   const caps = claude.getServerCapabilities() as any;
   assert.ok(caps.experimental?.['claude/channel'], 'declares the Claude Code channel capability');
 
-  const woke = new Promise<any>((resolveWake) => {
-    claude.setNotificationHandler(
-      z.object({ method: z.literal('notifications/claude/channel'), params: z.any() }),
-      (n) => resolveWake(n.params),
-    );
-  });
+  function nextDelivery() {
+    return new Promise<any>((resolveWake, reject) => {
+      const timer = setTimeout(() => reject(new Error('no channel wake')), 8000);
+      claude.setNotificationHandler(
+        z.object({ method: z.literal('notifications/claude/channel'), params: z.any() }),
+        (n) => {
+          clearTimeout(timer);
+          resolveWake(n.params);
+        },
+      );
+    });
+  }
 
+  const woke = nextDelivery();
   const codex = await mcp(aliHome, 'codex');
   const tools = (await codex.listTools()).tools.map((t) => t.name).sort();
   assert.deepEqual(tools, ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami']);
-  await call(codex, 'inbox_send', { to: claudeAddr, text: 'Can you review the migration in PR 12?', subject: 'review' });
+  const receipt = await call(codex, 'inbox_send', { to: claudeAddr, text: 'Can you review the migration in PR 12?', subject: 'review' });
 
-  const wake = await Promise.race([woke, new Promise((_, rej) => setTimeout(() => rej(new Error('no channel wake')), 8000))]);
+  const wake = await woke;
   assert.match(wake.content, /review the migration/);
   assert.match(wake.meta.from, new RegExp(codexAddr));
   assert.ok(wake.meta.task_id);
+  assert.equal(wake.meta.reply_expected, 'true');
+  assert.match(receipt, /inbox_check once before finishing/);
+  assert.match(claude.getInstructions()!, /inbox_reply with that task_id/);
+
+  const fyi = nextDelivery();
+  const sent = await call(codex, 'inbox_send', { to: claudeAddr, text: 'Context only', expect_reply: false });
+  assert.doesNotMatch(sent, /inbox_check/);
+  assert.equal((await fyi).meta.reply_expected, 'false');
 
   await call(claude, 'inbox_reply', { task_id: wake.meta.task_id, text: 'Looks good, one index is missing.' });
 
@@ -175,6 +190,7 @@ test('Codex messages Claude Code: the channel wakes Claude, the reply wakes Code
   const decision = JSON.parse(stop.out);
   assert.equal(decision.decision, 'block');
   assert.match(decision.reason, /one index is missing/);
+  assert.match(decision.reason, /<agent-message [^>]*reply_expected="false">/);
   assert.equal((await cli(aliHome, ['hook', 'codex', 'Stop'])).out.trim(), '', 'mail is delivered once');
 
   // Ali closes the Claude Code session. From now on its hooks pick up mail when a session starts.
@@ -246,6 +262,9 @@ test('the Claude desktop app messages Claude Code and Codex, and gets mail only 
   assert.match(check.description!, /when the user asks you to check the agent inbox/);
   assert.match(check.description!, /not the user's email/, 'not mistaken for an email connector');
   assert.match(desktop.getInstructions()!, /call inbox_check when the user asks/);
+  assert.match(desktop.getInstructions()!, /inbox_check on the first turn/);
+  assert.match(desktop.getInstructions()!, /start of a collaborative task/);
+  assert.match(check.description!, /before finishing if still awaiting a reply/);
 
   // Desktop app → Claude Code: Claude Code sees it at its next prompt and answers.
   await call(desktop, 'inbox_send', { to: claudeAddr, text: 'Is the release note ready?', subject: 'release' });
