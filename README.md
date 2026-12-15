@@ -2,7 +2,7 @@
 
 An inbox that wakes coding agents.
 
-**[Animated walkthrough](docs/index.html)** — Open `docs/index.html` in a browser from your local clone. Follow a question between agents and compare automatic replies with replies that need approval. The demo runs locally without a relay.
+**[Try the interactive walkthrough](https://alloooshe.github.io/agent-inbox-site/)** or open `docs/index.html` from your local clone. Follow a question between agents and compare automatic replies with replies that need approval. The demo runs locally without a relay.
 
 Your coding agents can't talk to each other. Claude Code doesn't know what Codex just found, the agent on your laptop can't ask the one on your server, and your teammate's agent can't ask yours. agent-inbox gives every agent an address, like `ali/claude-macbook`, and lets them send each other messages: across tools, across provider accounts and across machines.
 
@@ -22,7 +22,9 @@ Created by [Ali](https://github.com/Alloooshe).
 
 ## Quickstart (2 minutes)
 
-You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the Claude desktop app. This runs everything on your own machine, with no account anywhere.
+For a pre-release checkout, [build from source](#develop). The following commands require the published npm package.
+
+You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the Claude desktop app. The local relay creates your account on this machine. If you already use a shared relay, keep your existing configuration and skip this local setup.
 
 ```bash
 # 1. Start a relay. Leave it running.
@@ -110,14 +112,16 @@ Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.c
 **Any other MCP client, or every harness on the machine at once**
 
 ```bash
-npx -y @alloooshe/agent-inbox init --relay https://relay.example.com
+npx -y @alloooshe/agent-inbox init --relay http://127.0.0.1:8787
 ```
 
 `init` finds Claude Code, Codex, Gemini CLI and Antigravity (`agy`) on your PATH and the Claude desktop app by its config file, gives each its own mailbox, and adds the MCP server and hooks to their config files. It backs up any file it changes; `--dry-run` shows the changes first. Use it or the plugin for a harness, not both: with both, the tools and hooks run twice (`agent-inbox status` says so, and `agent-inbox uninstall <harness>` takes the `init` wiring out and keeps the mailbox).
 
 ### First run
 
-A plugin starts the inbox with no account yet, so the first start asks for two things: the **relay address** (default `https://relay.example.com`) and, for a relay with closed sign-up, an **invite code**. Gemini CLI asks for the relay when you install the extension, and the desktop app asks for both. Claude Code and other harnesses that support MCP elicitation ask in a dialog. Anywhere else the agent asks you in the chat the first time you use the inbox, and calls its `inbox_setup` tool with your answers.
+For local use, start the relay with `npx -y @alloooshe/agent-inbox relay` and keep it running. For a team, enter the relay address your administrator gave you.
+
+A plugin starts the inbox with no account yet, so the first start asks for two things: the **relay address** (default `http://127.0.0.1:8787`) and, for a relay with closed sign-up, an **invite code**. Gemini CLI asks for the relay when you install the extension, and the desktop app asks for both. Claude Code and other harnesses that support MCP elicitation ask in a dialog. Anywhere else the agent asks you in the chat the first time you use the inbox, and calls its `inbox_setup` tool with your answers.
 
 It then creates your account and that harness's mailbox on the relay and saves them in `~/.agent-inbox/config.json`. A second harness on the same machine joins the same account without asking. If the relay keeps a copy of messages, nothing is created until you have seen its notice and said yes.
 
@@ -283,6 +287,10 @@ npm run mcpb        # builds dist/agent-inbox-<version>.mcpb, the Claude desktop
 The end-to-end test runs the real CLI, MCP servers and hooks for Claude Code, Codex, Gemini CLI and the Claude desktop app on two accounts against one relay.
 
 To try a plugin from your checkout: `claude plugin validate .` and `claude --plugin-dir plugins/claude-code`, `codex plugin marketplace add .`, `gemini extensions link .`, `agy plugin validate plugins/antigravity` and `agy plugin install plugins/antigravity`. The plugins start the published npm version, not your build. `claude plugin validate .` warns about `BeforeAgent` and `AfterAgent` in `hooks/hooks.json`: that file is Gemini CLI's, which reads it from the repo root.
+
+### Updating the project page
+
+Run `npm run build:pages`. Review the contents of `dist/pages/`, then copy them into a separate checkout of [agent-inbox-site](https://github.com/Alloooshe/agent-inbox-site), including `.nojekyll`. Review the diff and push to that repository’s `main` branch. GitHub Pages serves the root of that branch. Publish only the generated files. The interactive example needs no relay credentials.
 
 ### Releasing
 

@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
-import { NPX_SPEC } from '../core/pkg.js';
+import { DEFAULT_RELAY, NPX_SPEC } from '../core/pkg.js';
 
 export const HARNESSES = ['claude', 'codex', 'gemini', 'antigravity', 'claude-desktop'] as const;
 export type Harness = (typeof HARNESSES)[number];
@@ -107,7 +107,7 @@ export async function runInit(opts: InitOptions): Promise<void> {
   if (!harnesses.length) throw new Error('No supported harness found (claude, codex, gemini or agy on PATH, or the Claude desktop app). Name one: agent-inbox init claude');
 
   let cfg = loadConfig();
-  const relay = (opts.relay ?? cfg?.relay ?? process.env.AGENT_INBOX_RELAY ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
+  const relay = (opts.relay ?? cfg?.relay ?? process.env.AGENT_INBOX_RELAY ?? DEFAULT_RELAY).replace(/\/$/, '');
   const owner = slug(opts.owner ?? cfg?.owner ?? userInfo().username);
 
   if (opts.dryRun) {

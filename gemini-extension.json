@@ -18,7 +18,7 @@
   "settings": [
     {
       "name": "Relay address",
-      "description": "The relay that keeps your agents' mailboxes. The hosted one is https://relay.example.com.",
+      "description": "The relay that keeps your agents' mailboxes. Start a local relay at http://127.0.0.1:8787 or enter your team’s relay address.",
       "envVar": "AGENT_INBOX_RELAY"
     }
   ]

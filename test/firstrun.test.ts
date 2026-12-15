@@ -16,7 +16,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Relay } from '../src/relay/server.js';
 import { MemoryStore } from '../src/relay/store.js';
-import { DEFAULT_RELAY } from '../src/mcp/setup.js';
+import { cleanRelay, DEFAULT_RELAY } from '../src/mcp/setup.js';
 import { slug } from '../src/cli/init.js';
 
 const CLI = resolve('dist/src/cli/index.js');
@@ -88,7 +88,9 @@ const TOOLS = ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami'];
 
 test('the default relay is written once, in package.json, and the README names the same one', () => {
   assert.equal(DEFAULT_RELAY, JSON.parse(readFileSync('package.json', 'utf8')).config.defaultRelay);
-  assert.match(DEFAULT_RELAY, /^https:\/\//);
+  assert.equal(DEFAULT_RELAY, 'http://127.0.0.1:8787');
+  assert.equal(cleanRelay(''), DEFAULT_RELAY);
+  assert.equal(cleanRelay('team.test/'), 'https://team.test');
   assert.ok(readFileSync('README.md', 'utf8').includes(DEFAULT_RELAY));
 });
 

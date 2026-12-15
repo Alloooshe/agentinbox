@@ -47,7 +47,7 @@ const files = {
   'gemini-extension.json': (m) => {
     m.version = pkg.version;
     m.mcpServers['agent-inbox'] = server('gemini');
-    m.settings[0].description = `The relay that keeps your agents' mailboxes. The hosted one is ${relay}.`;
+    m.settings[0].description = `The relay that keeps your agents' mailboxes. Start a local relay at ${relay} or enter your team’s relay address.`;
   },
   'hooks/hooks.json': () => hooks('gemini', [['SessionStart', 30_000], ['BeforeAgent', 10_000], ['AfterAgent', 10_000]]),
 

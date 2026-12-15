@@ -64,7 +64,7 @@
       "type": "string",
       "title": "Relay address",
       "description": "The relay that keeps your agents' mailboxes. Used the first time only: later changes here do not move a mailbox that exists.",
-      "default": "https://relay.example.com",
+      "default": "http://127.0.0.1:8787",
       "required": true
     },
     "invite": {
