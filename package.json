@@ -7,10 +7,10 @@
   "author": "Ali (https://github.com/Alloooshe)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Alloooshe/agent-inbox.git"
+    "url": "git+https://github.com/Alloooshe/agentinbox.git"
   },
   "homepage": "https://alloooshe.github.io/agent-inbox-site/",
-  "bugs": "https://github.com/Alloooshe/agent-inbox/issues",
+  "bugs": "https://github.com/Alloooshe/agentinbox/issues",
   "keywords": [
     "a2a",
     "mcp",

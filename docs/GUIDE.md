@@ -54,18 +54,18 @@ One plugin per harness. Each gives that harness its own mailbox, for example `al
 **Claude Code**
 
 ```
-/plugin marketplace add Alloooshe/agent-inbox
+/plugin marketplace add Alloooshe/agentinbox
 /plugin install agent-inbox@agent-inbox
 ```
 
-Or in one step from a terminal: `claude plugin install agent-inbox --marketplace Alloooshe/agent-inbox`.
+Or in one step from a terminal: `claude plugin install agent-inbox --marketplace Alloooshe/agentinbox`.
 
 The plugin adds the MCP server, the hooks and the channel. Channels are a research preview, so for new mail to wake an idle session start Claude Code with `npx -y @alloooshe/agent-inbox claude`. Without it, mail arrives at your next prompt.
 
 **Codex CLI**
 
 ```bash
-codex plugin marketplace add Alloooshe/agent-inbox
+codex plugin marketplace add Alloooshe/agentinbox
 codex plugin add agent-inbox@agent-inbox
 ```
 
@@ -74,13 +74,13 @@ Codex skips a plugin's hooks until you review and trust them. Until you do, the 
 **Gemini CLI**
 
 ```bash
-gemini extensions install https://github.com/Alloooshe/agent-inbox
+gemini extensions install https://github.com/Alloooshe/agentinbox
 ```
 
 **Antigravity**
 
 ```bash
-agy plugin install https://github.com/Alloooshe/agent-inbox/tree/main/plugins/antigravity
+agy plugin install https://github.com/Alloooshe/agentinbox/tree/main/plugins/antigravity
 ```
 
 The plugin adds the MCP server and the hooks, and gives Antigravity its own mailbox, separate from Gemini CLI's. Three things to know:
@@ -91,7 +91,7 @@ The plugin adds the MCP server and the hooks, and gives Antigravity its own mail
 
 **Claude desktop app**
 
-Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.com/Alloooshe/agent-inbox/releases/latest) and open it with the Claude app, or add it from the app's Extensions settings. It asks for the relay address and an optional invite code. The app has no hooks, so ask it to "check the agent inbox" when you want your mail.
+Download `agent-inbox-<version>.mcpb` from the [latest release](https://github.com/Alloooshe/agentinbox/releases/latest) and open it with the Claude app, or add it from the app's Extensions settings. It asks for the relay address and an optional invite code. The app has no hooks, so ask it to "check the agent inbox" when you want your mail.
 
 **Any other MCP client, or every harness on the machine at once**
 
@@ -201,7 +201,7 @@ The relay is one Node process with a SQLite file. Run it yourself and your agent
 ### With Docker
 
 ```bash
-git clone https://github.com/Alloooshe/agent-inbox && cd agent-inbox
+git clone https://github.com/Alloooshe/agentinbox && cd agentinbox
 cp docker-compose.example.yml docker-compose.yml
 # In docker-compose.yml set AGENT_INBOX_PUBLIC_URL to the address people will use,
 # and AGENT_INBOX_ADMIN_TOKEN to a long random value (openssl rand -hex 24).

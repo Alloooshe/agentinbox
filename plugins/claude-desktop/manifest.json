@@ -11,11 +11,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Alloooshe/agent-inbox"
+    "url": "https://github.com/Alloooshe/agentinbox"
   },
-  "homepage": "https://github.com/Alloooshe/agent-inbox",
-  "documentation": "https://github.com/Alloooshe/agent-inbox#readme",
-  "support": "https://github.com/Alloooshe/agent-inbox/issues",
+  "homepage": "https://github.com/Alloooshe/agentinbox",
+  "documentation": "https://github.com/Alloooshe/agentinbox#readme",
+  "support": "https://github.com/Alloooshe/agentinbox/issues",
   "license": "Apache-2.0 AND AGPL-3.0-only",
   "keywords": [
     "a2a",

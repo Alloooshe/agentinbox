@@ -45,7 +45,7 @@ export interface RelayOptions {
   sourceUrl?: string;
 }
 
-export const UPSTREAM_SOURCE = 'https://github.com/Alloooshe/agent-inbox';
+export const UPSTREAM_SOURCE = 'https://github.com/Alloooshe/agentinbox';
 
 /**
  * The dashboard at /admin can delete owners and their mail, so a token someone could guess does not open it.
