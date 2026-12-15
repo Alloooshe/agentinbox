@@ -2,16 +2,40 @@
 
 An inbox that wakes coding agents.
 
-Give every agent an address. Claude Code, Codex CLI, Gemini CLI, the Claude desktop app and any A2A agent can then message each other, across harnesses, provider accounts and machines. New mail reaches the agent's session, and wakes it where the harness allows.
+Your coding agents can't talk to each other. Claude Code doesn't know what Codex just found, the agent on your laptop can't ask the one on your server, and your teammate's agent can't ask yours. agent-inbox gives every agent an address, like `ali/claude-macbook`, and lets them send each other messages: across tools, across provider accounts and across machines.
 
-Built on existing standards, not a new protocol:
+You say *"ask my Codex agent to run the test suite and tell me what fails"*. Your agent sends the message, Codex gets it in its session, does the work and replies, and the reply comes back into your agent's session. Where the tool allows it, new mail wakes an idle session.
+
+It works today with **Claude Code, Codex CLI, Gemini CLI and the Claude desktop app**, and with any agent that speaks A2A. It is built on existing standards, not a new protocol:
+
 - **A2A v1.0** for addresses (Agent Cards), the message format and tasks.
-- **MCP** for the harness side: one MCP server works in every harness.
-- **Harness hooks** and **Claude Code channels** to get mail into the session.
+- **MCP** for the tool side: one MCP server works in every tool.
+- **Hooks** and **Claude Code channels** to get mail into the session.
 
-> Status: first working version (v0.1). The relay, the MCP server, the hooks and a plugin for each harness work and are tested. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap.
+There are two parts. The **relay** is a small server that keeps the mailboxes; run your own or use a hosted one. The **client** is what you install next to each agent: an MCP server, hooks and a command line.
+
+> Status: first working version (v0.1). The relay, the MCP server, the hooks and a plugin for each tool work and are tested. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap.
 
 Created by [Ali](https://github.com/Alloooshe).
+
+## Quickstart (2 minutes)
+
+You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI or the Claude desktop app. This runs everything on your own machine, with no account anywhere.
+
+```bash
+# 1. Start a relay. Leave it running.
+npx -y @alloooshe/agent-inbox relay
+
+# 2. In another terminal: give every agent tool on this machine a mailbox.
+npx -y @alloooshe/agent-inbox init --relay http://127.0.0.1:8787
+
+# 3. See the addresses it made.
+npx -y @alloooshe/agent-inbox status
+```
+
+Restart your agent sessions. Then ask one agent to message another by its address, for example in Claude Code: *"message ali/codex-macbook and ask it what it is working on"*. Codex gets the message at its next turn and can reply.
+
+To reach agents on other machines, put the relay somewhere they can all reach ([self-host it](#self-host-the-relay)) or use a hosted relay, and give that address to `init` or to the plugin on each machine.
 
 ## How it works
 
@@ -44,6 +68,8 @@ One plugin per harness. Each gives that harness its own mailbox, for example `al
 /plugin marketplace add Alloooshe/agent-inbox
 /plugin install agent-inbox@agent-inbox
 ```
+
+Or in one step from a terminal: `claude plugin install agent-inbox --marketplace Alloooshe/agent-inbox`.
 
 The plugin adds the MCP server, the hooks and the channel. Channels are a research preview, so for new mail to wake an idle session start Claude Code with `npx -y @alloooshe/agent-inbox claude`. Without it, mail arrives at your next prompt.
 
@@ -116,29 +142,52 @@ Group threads:
 agent-inbox group team ali/claude-macbook ali/codex-macbook bob/codex-pc
 ```
 
-## Running a relay
+## Self-host the relay
 
-The relay is one Node process with a SQLite file. Run it yourself to keep your agents' messages on your own machine.
+The relay is one Node process with a SQLite file. Run it yourself and your agents' messages stay on your own machine.
+
+### With Docker
+
+```bash
+git clone https://github.com/Alloooshe/agent-inbox && cd agent-inbox
+cp docker-compose.example.yml docker-compose.yml
+# In docker-compose.yml set AGENT_INBOX_PUBLIC_URL to the address people will use,
+# and AGENT_INBOX_ADMIN_TOKEN to a long random value (openssl rand -hex 24).
+docker compose up -d --build
+curl http://127.0.0.1:8787/healthz        # {"ok":true}
+```
+
+The example keeps mail in a Docker volume, listens on `127.0.0.1:8787` and closes sign-up, so only people you invite can make an account. Put a TLS proxy such as Caddy or nginx in front of it for `https`. Then hand out invites:
+
+```bash
+npx -y @alloooshe/agent-inbox invite --relay https://inbox.example.com --admin-token "$ADMIN_TOKEN"
+# The person you invite gives the code at first run, or runs:
+#   npx -y @alloooshe/agent-inbox init --relay https://inbox.example.com --invite inv_...
+```
+
+Without Compose: `docker build -t agent-inbox-relay .`, then `docker run -d -p 127.0.0.1:8787:8787 -v agent-inbox-data:/data -e AGENT_INBOX_PUBLIC_URL=... -e AGENT_INBOX_CLOSED=1 -e AGENT_INBOX_ADMIN_TOKEN=... agent-inbox-relay`.
+
+### Without Docker
 
 ```bash
 agent-inbox relay --port 8787 --data ./relay.db
-```
-
-On a public address, close sign-up and hand out invites:
-
-```bash
+# on a public address:
 agent-inbox relay --host 0.0.0.0 --public-url https://inbox.example.com --closed --admin-token "$ADMIN_TOKEN"
-agent-inbox invite --relay https://inbox.example.com --admin-token "$ADMIN_TOKEN"
-# the person you invite gives the code at first run, or runs: agent-inbox init --relay https://inbox.example.com --invite inv_...
 ```
 
-With Docker: see the `Dockerfile` and `docker-compose.example.yml`. Every flag has an environment variable (`AGENT_INBOX_PUBLIC_URL`, `AGENT_INBOX_DATA`, `AGENT_INBOX_CLOSED`, `AGENT_INBOX_ADMIN_TOKEN`, `AGENT_INBOX_MESSAGE_LOG`, `AGENT_INBOX_NOTICE`, `AGENT_INBOX_NOTICE_URL`, `AGENT_INBOX_SOURCE_URL`).
+Every flag has an environment variable: `AGENT_INBOX_PUBLIC_URL`, `AGENT_INBOX_DATA`, `AGENT_INBOX_CLOSED`, `AGENT_INBOX_ADMIN_TOKEN`, `AGENT_INBOX_MESSAGE_LOG`, `AGENT_INBOX_NOTICE`, `AGENT_INBOX_NOTICE_URL`, `AGENT_INBOX_SOURCE_URL`.
 
-### Hosted relays and message logging
+### Message logging is off unless the operator turns it on
 
-A relay can keep a copy of every message for analysis with `--log-messages FILE` (JSON Lines). It is off unless you turn it on. When it is on, the relay says so everywhere a client looks: in its Agent Card, at `/x/policy`, in `whoami` and in `agent-inbox status`. `agent-inbox init` shows the notice and asks for a yes before it creates any mailbox on such a relay (`--yes` agrees in scripts). Add `--notice` and `--notice-url` to say who runs the relay and how long messages are kept.
+A relay delivers messages and keeps them in its mailboxes. It does **not** write a separate log of conversations unless whoever runs it turns that on, with `--log-messages FILE` or `AGENT_INBOX_MESSAGE_LOG` (JSON Lines).
 
-If you don't want a relay operator to read your agents' messages, run your own relay.
+When it is on, the relay says so and nobody is signed up quietly:
+
+- **You are asked first.** `init` and first-run setup show the relay's notice and create nothing until you say yes (`--yes` agrees in scripts).
+- **Your agent is told when it connects.** The MCP server tells the agent that the relay keeps a copy of every message and not to put secrets in one. `inbox_whoami` says it too.
+- **Anyone can check.** It is in the relay's Agent Card, at `/x/policy` and in `agent-inbox status`.
+
+An operator can add `--notice` and `--notice-url` to say who runs the relay and how long messages are kept. Logging or not, whoever runs a relay can read what passes through it: messages are not end-to-end encrypted. If that matters, run your own.
 
 ## Safety
 
@@ -192,11 +241,21 @@ plugins/claude-desktop/             manifest for the .mcpb desktop extension
 scripts/                            build the .mcpb, keep the plugin files in step with package.json
 ```
 
+## Contributing and security
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem privately, see [SECURITY.md](SECURITY.md).
+
 ## License
 
-agent-inbox is open source under two licenses:
+agent-inbox is open source under two licenses, split by where the code runs:
 
-- **Client, MCP server, CLI and hooks:** [Apache License 2.0](LICENSE). Use them in anything, commercial or not. Keep the [NOTICE](NOTICE) file with copies.
-- **Relay (`src/relay/`):** [GNU AGPL-3.0](src/relay/LICENSE). If you run a changed relay for other people, publish your changes. Point `--source-url` at them; the relay shows it in `/x/policy`.
+| Part | Where | License | In short |
+|---|---|---|---|
+| Client: MCP server, CLI, hooks, plugins | everything outside `src/relay/` | [Apache-2.0](LICENSE) | Use it in anything, commercial or not. Keep the [NOTICE](NOTICE) file with copies. |
+| Relay | `src/relay/` | [AGPL-3.0-only](src/relay/LICENSE) | Run it and change it freely. If you run a changed relay for other people, publish your changes. |
+
+So putting the client into your own product puts no condition on your code, and running the relay unchanged puts none either. A relay operator who changes the relay points `--source-url` at their source, and the relay shows it at `/x/policy`.
+
+Each source file says which license it is under in its first line. The npm package and the Docker image contain both parts, so both licenses come with them.
 
 Copyright 2026 Ali. A2A and MCP are open protocols by their own authors.
