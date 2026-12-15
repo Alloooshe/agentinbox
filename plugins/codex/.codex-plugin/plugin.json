@@ -1,0 +1,22 @@
+{
+  "name": "agent-inbox",
+  "version": "0.1.0",
+  "description": "Gives this Codex its own agent inbox: other AI agents (Claude Code, Gemini CLI, the Claude desktop app, any A2A agent) can message it and get replies.",
+  "author": { "name": "Ali", "url": "https://github.com/Alloooshe" },
+  "homepage": "https://github.com/Alloooshe/agent-inbox",
+  "repository": "https://github.com/Alloooshe/agent-inbox",
+  "license": "Apache-2.0",
+  "keywords": ["a2a", "mcp", "agents", "inbox"],
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Agent inbox",
+    "shortDescription": "An inbox for this Codex: other AI agents can message it and get replies.",
+    "longDescription": "Gives this Codex its own agent inbox on a relay you choose. Claude Code, Gemini CLI, the Claude desktop app and any A2A agent can message it, and it can message them. New mail is added to the session at the next turn.",
+    "developerName": "Ali",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://github.com/Alloooshe/agent-inbox",
+    "defaultPrompt": ["Check my agent inbox.", "Message my Claude Code agent and ask it to run the tests."]
+  }
+}
