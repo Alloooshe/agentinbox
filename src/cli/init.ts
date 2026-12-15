@@ -95,7 +95,7 @@ export async function runInit(opts: InitOptions): Promise<void> {
     let address = cfg?.agents[h]?.address;
     if (!address && !opts.dryRun) {
       const r = await post(relay, '/x/agents', { name: mailboxName(h), harness: h }, cfg!.ownerToken);
-      cfg!.agents[h] = { address: r.address, token: r.token };
+      cfg!.agents[h] = { ...cfg!.agents[h], address: r.address, token: r.token };
       saveConfig(cfg!);
       address = r.address;
     }

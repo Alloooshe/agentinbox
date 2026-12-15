@@ -116,7 +116,7 @@ export async function setUp(harness: string, answers: SetupAnswers = {}): Promis
     const r = await post(cfg.relay, '/x/agents', { name: mailboxName(harness), harness }, cfg.ownerToken);
     // Read the file again before writing: another harness may have added its own mailbox since we loaded it.
     const latest = loadConfig() ?? cfg;
-    latest.agents[harness] = { address: r.address, token: r.token };
+    latest.agents[harness] = { ...latest.agents[harness], address: r.address, token: r.token };
     saveConfig(latest);
     return { mailbox: { relay: latest.relay, address: r.address, token: r.token }, notice, created: true };
   } catch (e) {

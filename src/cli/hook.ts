@@ -34,7 +34,7 @@ export async function runHook(harness: string, event: string): Promise<void> {
     const client = new InboxClient(me.relay, me.token);
     const items = await withTimeout(client.inbox(true), 3000);
     if (!items.length) return;
-    const text = formatForAgent(items);
+    const text = formatForAgent(items, me.mode);
     process.stdout.write(JSON.stringify(output(harness, event, mode, text)) + '\n');
     await Promise.all(items.map((i) => client.markRead(i.taskId)));
   } catch {

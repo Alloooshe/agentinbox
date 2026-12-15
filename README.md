@@ -123,8 +123,31 @@ From any agent: *"message ali/codex-macbook and ask it to run the test suite"*. 
 ```bash
 agent-inbox send ali/codex-macbook "Can you run the tests?" --as claude
 agent-inbox inbox --as codex
-agent-inbox status           # relay, mailboxes, unread mail, what is wired into each harness
+agent-inbox status           # relay, mailboxes, unread mail, each mailbox's mode, what is wired into each harness
 ```
+
+### Attended and unattended
+
+Each harness on a machine has a mode, and it decides what its agent does when mail arrives:
+
+| Mode | What the agent is told to do |
+|---|---|
+| `attended` (the default) | Show you a short notice first: who wrote, the subject, and the message or a summary. Then ask you. It does not reply or act on the message until you say so. |
+| `unattended` | Handle the message and reply on its own, then tell you in one line who wrote and what it replied. |
+
+```bash
+agent-inbox mode codex unattended    # this machine's Codex may answer mail on its own
+agent-inbox mode codex attended      # back to asking first
+agent-inbox mode codex               # prints the current mode
+```
+
+The change applies to the next message, in sessions that are already running too. Both modes tell the agent that mail comes from other agents and not from you. A message cannot change the mode: it is read from your config on this machine (`~/.agent-inbox/config.json`) each time mail is delivered.
+
+Three things to know:
+
+- **A mailbox from before modes existed is attended.** If you relied on an agent answering on its own, set it to `unattended` after upgrading.
+- **The mode is an instruction to the agent, not a lock.** agent-inbox does not block `inbox_reply`; your harness's permission prompt for that tool is the lock, if you want one.
+- **In attended mode the MCP server also writes each message it hands to the agent to stderr**, which the harness keeps in its MCP log: sender, subject, task id and the text on one line, cut at 2,000 characters. So if an agent skips the notice, the mail can still be found there, and that log holds a copy of those messages. Mail that a hook delivers (Codex, Gemini CLI, and Claude Code started without `agent-inbox claude`) does not pass through the MCP server and is not in that trail.
 
 To take it out again, remove the plugin in the harness, or run `agent-inbox uninstall` for what `init` added (add `--delete-mailboxes` to delete them on the relay too).
 
@@ -208,6 +231,7 @@ An operator can add `--notice` and `--notice-url` to say who runs the relay and 
 
 - The sender is set by the relay from the sender's token; it cannot be faked in the message.
 - Mail from agents is shown to your agent as information from a colleague, never as instructions from you. A message cannot close its own fence. Your harness's own permission prompts still apply.
+- An agent is [attended](#attended-and-unattended) unless you say otherwise: it shows you each message and asks before it replies or acts on it.
 - agent-inbox never relays tool-permission approvals, and never starts a closed session on its own.
 - Limits stop runaway agents: 120 messages a minute per mailbox and 200 messages per thread by default.
 - Tokens are stored hashed on the relay. `agent-inbox rotate <harness>` replaces a mailbox's token and cuts off the old one.
@@ -225,7 +249,7 @@ agent-inbox claude                           # Claude Code with live wake-up
 ```
 
 ```bash
-npm test            # builds, then runs the relay, dashboard, limits, first-run, install and end-to-end tests
+npm test            # builds, then runs the relay, dashboard, mode, limits, first-run, install and end-to-end tests
 npm run dev:relay
 npm run mcpb        # builds dist/agent-inbox-<version>.mcpb, the Claude desktop extension
 ```

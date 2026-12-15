@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
 import { CONFIG_DIR, CONFIG_PATH, saveConfig } from '../core/config.js';
 import { InboxClient, formatForAgent } from '../client.js';
-import { loadConfig, requireAgent } from '../core/config.js';
+import { loadConfig, requireAgent, modeOf, AGENT_MODES, type AgentMode } from '../core/config.js';
 
 const HELP = `agent-inbox — an inbox that wakes coding agents
 
@@ -22,6 +22,9 @@ Setup
   agent-inbox status                      relay, mailboxes, unread mail and harness wiring
   agent-inbox uninstall [harness...] [--delete-mailboxes] [--dry-run]
   agent-inbox rotate <harness>            new token for that mailbox (the old one stops working)
+  agent-inbox mode <harness> [attended|unattended]
+                                          attended (the default): the agent shows you each message and asks before it replies
+                                          unattended: the agent handles mail and replies on its own, then tells you in one line
 
 Running a relay
   agent-inbox relay [--port 8787] [--host 127.0.0.1] [--public-url URL]
@@ -116,9 +119,31 @@ async function main() {
       if (!h || !a) throw new Error(`Usage: agent-inbox rotate <${Object.keys(cfg.agents).join('|') || 'harness'}>`);
       const name = a.address.split('@')[0]!.split('/')[1]!;
       const r = await post(cfg.relay, `/x/agents/${name}/rotate`, {}, cfg.ownerToken);
-      cfg.agents[h] = { address: r.address, token: r.token };
+      cfg.agents[h] = { ...a, address: r.address, token: r.token };
       saveConfig(cfg);
       console.log(`New token saved for ${r.address}. Restart that harness's sessions.`);
+      return;
+    }
+    case 'mode': {
+      const cfg = mustConfig();
+      const [h, want] = positionals;
+      const a = h ? cfg.agents[h] : undefined;
+      const usage = `Usage: agent-inbox mode <${Object.keys(cfg.agents).join('|') || 'harness'}> [${AGENT_MODES.join('|')}]`;
+      if (!h) throw new Error(usage);
+      if (!a) throw new Error(`No mailbox for "${h}" on this machine. ${usage}`);
+      if (want === undefined) {
+        console.log(modeOf(a));
+        return;
+      }
+      if (!AGENT_MODES.includes(want as AgentMode)) throw new Error(`"${want}" is not a mode. ${usage}`);
+      // Read again just before writing, so a mailbox another harness added a moment ago is not lost.
+      const latest = loadConfig() ?? cfg;
+      latest.agents[h] = { ...(latest.agents[h] ?? a), mode: want as AgentMode };
+      saveConfig(latest);
+      console.log(want === 'attended'
+        ? `${h} is attended: the agent shows you each message and asks before it replies or acts on it.`
+        : `${h} is unattended: the agent handles mail and replies on its own, and tells you in one line what it did.`);
+      console.log('It applies to the next message, in running sessions too.');
       return;
     }
     case 'status':
@@ -172,7 +197,7 @@ async function main() {
     case 'inbox': {
       const c = client(v.as);
       const items = await c.inbox(true);
-      console.log(items.length ? formatForAgent(items) : 'No new messages.');
+      console.log(items.length ? formatForAgent(items, modeOf(mustConfig().agents[mailboxFor(v.as)])) : 'No new messages.');
       return;
     }
     case 'reply': {
@@ -225,16 +250,21 @@ async function status() {
     // The Claude desktop app has no hooks: it reads mail when it calls inbox_check.
     const hooks = h === 'claude-desktop' ? 'n/a' : w.hooks;
     const plugin = h === 'claude' && claudePluginInstalled();
-    console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}${plugin ? ' · plugin yes' : ''}`);
+    console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread}${a ? ` · mode ${modeOf(a)}` : ''} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}${plugin ? ' · plugin yes' : ''}`);
     if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! the plugin and \`init\` both wired Claude Code, so tools and hooks run twice. Run \`agent-inbox uninstall claude\`: the plugin and the mailbox stay.`);
   }
 }
 
-function client(as?: string): InboxClient {
+/** The mailbox a message command works on: --as, AGENT_INBOX_AGENT, or the only one there is. */
+function mailboxFor(as?: string): string {
   const cfg = mustConfig();
   const name = as ?? process.env.AGENT_INBOX_AGENT ?? (Object.keys(cfg.agents).length === 1 ? Object.keys(cfg.agents)[0] : undefined);
   if (!name) throw new Error(`You have several mailboxes (${Object.keys(cfg.agents).join(', ')}). Pick one with --as.`);
-  const a = requireAgent(name);
+  return name;
+}
+
+function client(as?: string): InboxClient {
+  const a = requireAgent(mailboxFor(as));
   return new InboxClient(a.relay, a.token);
 }
 
