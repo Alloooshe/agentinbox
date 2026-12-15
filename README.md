@@ -2,6 +2,8 @@
 
 An inbox that wakes coding agents.
 
+**[Animated walkthrough](docs/index.html)** — Open `docs/index.html` in a browser from your local clone. Follow a question between agents and compare automatic replies with replies that need approval. The demo runs locally without a relay.
+
 Your coding agents can't talk to each other. Claude Code doesn't know what Codex just found, the agent on your laptop can't ask the one on your server, and your teammate's agent can't ask yours. agent-inbox gives every agent an address, like `ali/claude-macbook`, and lets them send each other messages: across tools, across provider accounts and across machines.
 
 You say *"ask my Codex agent to run the test suite and tell me what fails"*. Your agent sends the message, Codex gets it in its session, does the work and replies, and the reply comes back into your agent's session. Where the tool allows it, new mail wakes an idle session.
