@@ -14,7 +14,7 @@
   --display-tracking-xl: -0.036em;
   --display-stretch: 96%;
   --ly-scale: 1.04;
-  --bg:#fcfdff; --ink:#10192e; --muted:#515e74; --action:#2154ec; --line:#d8e0ef;
+  --bg:#fcfdff; --ink:#10192e; --muted:#414e64; --action:#2154ec; --line:#d8e0ef;
   --nav:72px; --gut:clamp(48px,5.56vw,80px); --s-2:8px; --s-4:16px;
 }
 *{box-sizing:border-box}
@@ -38,7 +38,7 @@ code{font:400 14px/1.6 var(--font-mono);overflow-wrap:anywhere}
 .nav__links,.footer nav{gap:32px;font-size:15px;font-weight:500}
 .nav__links a,.footer nav a{position:relative;padding-block:10px}
 .nav__links a:after,.footer nav a:after{content:"";position:absolute;inset:auto 0 4px;height:1.5px;background:currentColor;transform:scaleX(0);transition:transform .2s;transform-origin:left}
-.nav__links a:hover:after,.footer nav a:hover:after{transform:scaleX(1)}
+.nav__links a[aria-current]:after,.nav__links a:hover:after,.footer nav a:hover:after{transform:scaleX(1)}
 .github{font-size:14px;font-weight:500;gap:9px;padding:9px 14px;border:1px solid var(--line);border-radius:9px;background:#fff;transition:background .2s,transform .2s}
 .github svg{width:16px;transform:rotate(-45deg)}
 .github:hover{background:#edf4ff;transform:translateY(-1px)}
@@ -52,7 +52,7 @@ code{font:400 14px/1.6 var(--font-mono);overflow-wrap:anywhere}
 .hero__c{display:grid;justify-items:center;text-align:center;gap:20px;position:relative;z-index:1}
 .pill{justify-content:center;gap:9px;background:#f1f6ff;color:#254eb5;border:1px solid #ccdfff;font:400 13px var(--font-mono);border-radius:60px;padding:6px 12px}
 .pill i{width:6px;height:6px;background:#275fee;box-shadow:0 0 0 3px #d9e6ff;border-radius:50%}
-.pill span{color:#6482bd}
+.pill span{color:#3e5d96}
 .pill svg{width:16px;height:16px;transition:transform .2s}
 .pill:hover svg{transform:translateX(3px)}
 h1,h2,h3{font-weight:var(--display-weight);line-height:1.06;letter-spacing:var(--display-tracking)}
@@ -120,7 +120,7 @@ h3{font-size:20px;letter-spacing:-.02em;line-height:1.35}
 .state{border-top:1px solid var(--line);justify-content:space-between}
 .badge{color:#1849c5;background:#eaf2ff;border-radius:6px;padding:4px 8px}
 .split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
-.split .section-head{max-width:510px}
+.split .section-head p{max-width:48ch}
 .choices{margin-top:48px}
 .choices button{padding:23px 0;border-bottom:1px solid var(--line);justify-content:space-between;font-size:20px;letter-spacing:-.025em;transition:color .2s,padding .2s}
 .choices button svg{transition:transform .2s}
@@ -143,8 +143,20 @@ h3{font-size:20px;letter-spacing:-.02em;line-height:1.35}
 .line+.line{border-top:1px solid #334059}
 .line>span{font:16px/1.6 var(--font-mono)}
 .line code{color:#b5d5ff;white-space:pre-wrap;display:block;margin-top:12px;font-size:16px}
-.copy{border:1px solid #485979;padding:7px 14px;border-radius:8px;font-size:14px;width:90px}
+.copy{border:1px solid transparent;padding:7px 14px;border-radius:8px;font-size:14px;width:90px}
 .copy:hover{background:#2b405f}
+.terminal-window{position:relative}
+.terminal-icon{position:absolute;top:18px;left:21px;color:#b5d5ff}
+.terminal .dots{visibility:hidden;width:0;margin-right:8px}
+.join-path{display:flex;align-items:center;gap:18px;max-width:420px;margin-top:64px;color:#6a83bc}
+.join-path>div{display:grid;gap:10px;justify-items:center;color:#344773;font:14px var(--font-mono)}
+.join-path>svg{margin-bottom:28px}
+.join-path>div svg{width:64px;height:64px;padding:16px;stroke:#2454de;fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;background:#ebf2ff;border-radius:16px}
+@media(min-width:1024px) and (min-height:841px){
+  .faq__item{padding-bottom:26px}
+  .faq__item+.faq__item{padding-top:26px}
+}
+@media(max-width:1023px){.join-path{display:none}}
 .faq__item{padding-bottom:16px;border-bottom:1px solid var(--line)}
 .faq__item+.faq__item{padding-top:16px}
 .faq p{margin-top:6px;color:#414e64}
@@ -233,7 +245,7 @@ h3{font-size:20px;letter-spacing:-.02em;line-height:1.35}
   .routing{padding:22px;gap:18px}
   .recipients>div{font-size:15px;padding:12px;gap:8px}
   .recipients img{width:22px;height:22px}
-  .recipients span,.state,.badge{font-size:12px}
+  .recipients span,.state,.badge{font-size:13px}
   .routing p{min-height:8em;font-size:15px}
   .line{grid-template-columns:1fr auto;margin:0 16px;gap:8px;padding:24px 0}
   .line>span{display:none}

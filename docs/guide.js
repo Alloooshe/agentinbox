@@ -110,3 +110,15 @@ for (const button of all('.copy')) button.onclick = async () => {
   clearTimeout(button.resetLabel);
   button.resetLabel = setTimeout(() => { button.textContent = 'Copy'; }, 2000);
 };
+
+if ('IntersectionObserver' in window) {
+  const navLinks = all('#menu a');
+  const watch = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const link = navLinks.find(a => a.hash === '#' + entry.target.id);
+      if (entry.intersectionRatio >= 0.5) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }, {threshold:0.5});
+  for (const link of navLinks) watch.observe(byId(link.hash.slice(1)));
+}
