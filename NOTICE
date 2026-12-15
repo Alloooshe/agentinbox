@@ -10,6 +10,10 @@ Licensing
   License, version 3 only (AGPL-3.0-only). See src/relay/LICENSE.
 - Everything else (client, MCP server, CLI, hooks, docs) is licensed
   under the Apache License, Version 2.0. See LICENSE.
+- The copyright holder also offers the relay under a commercial license.
+  See "Commercial license" in README.md.
+- Contributions are accepted under the Contributor License Agreement in
+  CLA.md.
 
 agent-inbox builds on two open protocols it does not own: A2A (Agent2Agent)
 and the Model Context Protocol (MCP).
