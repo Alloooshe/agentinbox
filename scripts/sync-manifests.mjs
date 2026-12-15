@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Ali (https://github.com/Alloooshe)
 /**
- * Writes the package name and version from package.json into every plugin file, so a plugin always starts
- * the npm version it was released with. `npm version` runs it. With --check it changes nothing and fails if
- * a file is out of date, which is what the tests run.
+ * Writes the package name, the version and the default relay from package.json into every plugin file, so a
+ * plugin always starts the npm version it was released with and offers the same relay as the code.
+ * `npm version` runs it. With --check it changes nothing and fails if a file is out of date, which is what
+ * the tests run.
  *
- * It owns the three hooks files completely, and only the version and the start command in the manifests.
+ * It owns the three hooks files completely. In the manifests it sets only the version, the start command
+ * and the relay address.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,6 +17,7 @@ const root = resolve(import.meta.dirname, '..');
 const check = process.argv.includes('--check');
 const read = (file) => JSON.parse(readFileSync(join(root, file), 'utf8'));
 const pkg = read('package.json');
+const relay = pkg.config.defaultRelay;
 
 /** --prefer-offline: with an exact version the npx cache is always right, and a hook on every prompt takes 0.2s instead of 0.9s. */
 const npx = ['-y', '--prefer-offline', `${pkg.name}@${pkg.version}`];
@@ -44,11 +47,15 @@ const files = {
   'gemini-extension.json': (m) => {
     m.version = pkg.version;
     m.mcpServers['agent-inbox'] = server('gemini');
+    m.settings[0].description = `The relay that keeps your agents' mailboxes. The hosted one is ${relay}.`;
   },
   'hooks/hooks.json': () => hooks('gemini', [['SessionStart', 30_000], ['BeforeAgent', 10_000], ['AfterAgent', 10_000]]),
 
-  // The desktop extension carries the code itself, so only its version follows.
-  'plugins/claude-desktop/manifest.json': (m) => { m.version = pkg.version; },
+  // The desktop extension carries the code itself, so only its version and the relay its install dialog offers follow.
+  'plugins/claude-desktop/manifest.json': (m) => {
+    m.version = pkg.version;
+    m.user_config.relay.default = relay;
+  },
 };
 
 const stale = [];

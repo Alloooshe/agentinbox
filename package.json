@@ -36,6 +36,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "config": {
+    "defaultRelay": "https://relay.example.com"
+  },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc -p tsconfig.json",

@@ -3,6 +3,7 @@
 import { userInfo } from 'node:os';
 import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
 import { getPolicy, mailboxName, noticeLines, post, slug } from '../cli/init.js';
+import { DEFAULT_RELAY } from '../core/pkg.js';
 
 /**
  * First-run setup for a harness that was installed as a plugin, so nobody ran `agent-inbox init`.
@@ -12,8 +13,7 @@ import { getPolicy, mailboxName, noticeLines, post, slug } from '../cli/init.js'
  * It never replaces a config that exists. Moving to another relay stays a job for `agent-inbox init --relay`.
  */
 
-/** TODO: confirm the hosted relay's address before the first release. */
-export const DEFAULT_RELAY = 'https://relay.example.com';
+export { DEFAULT_RELAY };
 
 export interface SetupAnswers {
   relay?: string;

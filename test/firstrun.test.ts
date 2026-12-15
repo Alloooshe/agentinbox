@@ -86,8 +86,10 @@ const configPath = (home: string) => join(home, '.agent-inbox', 'config.json');
 const config = (home: string) => JSON.parse(readFileSync(configPath(home), 'utf8'));
 const TOOLS = ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami'];
 
-test('the default relay is the hosted one', () => {
-  assert.equal(DEFAULT_RELAY, 'https://relay.example.com');
+test('the default relay is written once, in package.json, and the README names the same one', () => {
+  assert.equal(DEFAULT_RELAY, JSON.parse(readFileSync('package.json', 'utf8')).config.defaultRelay);
+  assert.match(DEFAULT_RELAY, /^https:\/\//);
+  assert.ok(readFileSync('README.md', 'utf8').includes(DEFAULT_RELAY));
 });
 
 test('with no config the server still starts, and inbox_setup creates the account and the mailbox', async () => {
@@ -95,13 +97,13 @@ test('with no config the server still starts, and inbox_setup creates the accoun
   const { client } = await mcp(home, 'codex', { env: { AGENT_INBOX_OWNER: 'ali' } });
 
   assert.match(client.getInstructions()!, /not set up on this machine yet/);
-  assert.match(client.getInstructions()!, /default https:\/\/relay\.example\.com/);
+  assert.ok(client.getInstructions()!.includes(`default ${DEFAULT_RELAY}`));
   assert.deepEqual(await toolNames(client), ['inbox_setup', ...TOOLS].sort());
 
   // Any other tool says what to do. Nothing is created on the default relay behind the user's back.
   const early = await call(client, 'inbox_check');
   assert.ok(early.isError);
-  assert.match(early.text, /Ask the user which relay to use \(default https:\/\/relay\.example\.com\).*inbox_setup/);
+  assert.ok(early.text.includes(`Ask the user which relay to use (default ${DEFAULT_RELAY})`) && early.text.includes('inbox_setup'), early.text);
   assert.ok(!existsSync(configPath(home)));
 
   const changed = new Promise<void>((done) => client.fallbackNotificationHandler = async (n) => { if (n.method === 'notifications/tools/list_changed') done(); });
@@ -135,7 +137,7 @@ test('a harness with its own dialog asks for the relay address and an optional i
   // No tool has been called: the question came on start. whoami waits for the same setup to finish.
   assert.match((await call(client, 'inbox_whoami')).text, /Address: dana\/claude-/);
   assert.equal(asked.length, 1);
-  assert.equal(asked[0]!.properties.relay.default, 'https://relay.example.com');
+  assert.equal(asked[0]!.properties.relay.default, DEFAULT_RELAY);
   assert.match(asked[0]!.properties.invite.title, /optional/i);
   assert.equal(config(home).relay, open);
 });
