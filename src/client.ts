@@ -95,7 +95,11 @@ export class InboxClient {
           while ((i = buf.indexOf('\n\n')) >= 0) {
             const frame = buf.slice(0, i);
             buf = buf.slice(i + 2);
-            const data = frame.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
+            const lines = frame.split('\n');
+            // Only message frames are mail. A relay may send other events; older ones send no event name at all.
+            const event = lines.find((l) => l.startsWith('event: '))?.slice(7).trim() ?? 'message';
+            if (event !== 'message') continue;
+            const data = lines.filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
             if (data) await emit(JSON.parse(data) as InboxItem);
           }
         }

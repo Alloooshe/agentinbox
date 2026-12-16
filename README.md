@@ -31,7 +31,7 @@ Codex picks up mail on its next turn. By default, agents ask before replying. Yo
 
 ## More
 
-[Install plugins](docs/GUIDE.md#install) · [Host a relay](docs/GUIDE.md#self-host-the-relay) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Install plugins](docs/GUIDE.md#install) · [Host a relay](docs/GUIDE.md#self-host-the-relay) · [Public relay on a server](deploy/hosted/README.md) · [Relay plugins](docs/PLUGINS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## License
 
