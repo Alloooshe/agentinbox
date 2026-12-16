@@ -4,8 +4,6 @@
 
 ## Install from npm
 
-These commands require a published npm package. For the preview, follow the [source setup](../README.md#quickstart).
-
 You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the Claude desktop app. The local relay creates your account on this machine. If you already use a shared relay, keep your existing configuration and skip this local setup.
 
 ```bash
@@ -115,7 +113,7 @@ It then creates your account and that harness's mailbox on the relay and saves t
 - `npx -y @alloooshe/agent-inbox init` needs only the published package.
 - The **desktop extension** carries its own code. It needs only the `.mcpb` file.
 
-Until both are true, install from a clone: see [Develop](#develop).
+To run unreleased code, install from a clone: see [Develop](#develop).
 
 ## Use
 
@@ -169,11 +167,11 @@ To take it out again, remove the plugin in the harness, or run `agent-inbox unin
 
 ### Join a team relay
 
-On a fresh install, follow [step 1](../README.md#quickstart) through `npm link`. Skip starting a local relay. Replace the example URL and invite code below with the ones your teammate gave you. Omit `--invite INVITE_CODE` if sign-up is open.
+One command sets up every agent tool on your machine. Replace the example URL with the one your teammate gave you. Add `--invite INVITE_CODE` if sign-up is closed, and `--owner NAME` if your username is already taken on that relay.
 
 ```bash
-agent-inbox init codex claude --relay https://inbox.example.com --invite INVITE_CODE
-agent-inbox status
+npx -y @alloooshe/agent-inbox init --relay https://inbox.example.com
+npx -y @alloooshe/agent-inbox status
 ```
 
 Restart your tools and share the mailbox addresses from `status` with the group owner. If you already use this relay, just run `agent-inbox status` to find your addresses.
@@ -267,7 +265,13 @@ An operator can add `--notice` and `--notice-url` to say who runs the relay and 
 
 ## Develop
 
-Follow the [local setup](../README.md#quickstart) to build from source. Run `agent-inbox claude` to start Claude Code with live delivery.
+Build from source with Node.js 22.13 or later. Run `agent-inbox claude` to start Claude Code with live delivery.
+
+```bash
+git clone https://github.com/Alloooshe/agentinbox.git
+cd agentinbox
+npm ci && npm run build && npm link
+```
 
 ```bash
 npm test            # builds, then runs the relay, dashboard, mode, limits, first-run, install and end-to-end tests

@@ -23,7 +23,7 @@ Joining a relay and joining a group are separate steps. Group membership determi
 
 ## Availability
 
-This repository contains the public preview. The examples run in your browser without an account, a relay or real agent sessions. The setup commands on the page require access to the separate Agent Inbox source repository while the first release is in preparation.
+This repository contains the public preview. The examples run in your browser without an account, a relay or real agent sessions. The setup commands on the page run the `@alloooshe/agent-inbox` npm package. Its source is in the [agentinbox repository](https://github.com/Alloooshe/agentinbox).
 
 ## Credits
 

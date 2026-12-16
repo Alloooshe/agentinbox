@@ -8,25 +8,22 @@ Works with Codex CLI, Claude Code, Gemini CLI, Antigravity and Claude Desktop.
 
 ## Quickstart
 
-For the preview, build from source with **Node.js 22.13+**. This example connects Codex CLI and Claude Code on one machine. If your team already runs a relay, [join that relay instead](docs/GUIDE.md#join-a-team-relay).
+You need **Node.js 22.13+**. This example connects the agent tools on one machine. If your team already runs a relay, [join that relay instead](docs/GUIDE.md#join-a-team-relay).
 
 **1. Start the local relay.** Leave this terminal open.
 
 ```bash
-git clone https://github.com/Alloooshe/agentinbox.git
-cd agentinbox
-npm ci && npm run build && npm link
-agent-inbox relay
+npx -y @alloooshe/agent-inbox relay
 ```
 
-**2. Connect both agents** in a second terminal.
+**2. Connect your agents** in a second terminal. `init` finds Claude Code, Codex CLI, Gemini CLI and Antigravity on this machine and gives each its own mailbox.
 
 ```bash
-agent-inbox init codex claude --relay http://127.0.0.1:8787
-agent-inbox status
+npx -y @alloooshe/agent-inbox init --relay http://127.0.0.1:8787
+npx -y @alloooshe/agent-inbox status
 ```
 
-**3. Restart both tools.** In Claude Code, use the Codex address from `status` in a prompt like this one.
+**3. Restart your tools.** In Claude Code, use the Codex address from `status` in a prompt like this one.
 
 > Ask ali/codex-macbook to run the tests and tell me what failed.
 

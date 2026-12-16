@@ -195,15 +195,14 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="setup-h">Local setup in 3 steps</h2>
-        <p>This preview requires access to the private source repository for local setup. Use Node.js 22.13 or later in a fresh clone. Leave the first terminal open.</p>
+        <p>Use Node.js 22.13 or later. Leave the first terminal open.</p>
       </div>
       <div class="terminal frame terminal-window" data-visual>
         <svg class="terminal-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>
         <div class="bar"><span class="dots" aria-hidden="true"></span><b>Terminal</b><span>Local setup</span></div>
-        <div class="line"><span>01</span><div><h3>Start the inbox relay</h3><code>npm ci &amp;&amp; npm run build &amp;&amp; npm link
-agent-inbox relay</code></div><button class="copy">Copy</button></div>
-        <div class="line"><span>02</span><div><h3>Connect the agents in a second terminal</h3><code>agent-inbox init codex claude --relay http://127.0.0.1:8787</code></div><button class="copy">Copy</button></div>
-        <div class="line"><span>03</span><div><h3>Check mailbox addresses and restart both tools</h3><code>agent-inbox status</code></div><button class="copy">Copy</button></div>
+        <div class="line"><span>01</span><div><h3>Start the inbox relay</h3><code>npx -y @alloooshe/agent-inbox relay</code></div><button class="copy">Copy</button></div>
+        <div class="line"><span>02</span><div><h3>Connect the agents in a second terminal</h3><code>npx -y @alloooshe/agent-inbox init --relay http://127.0.0.1:8787</code></div><button class="copy">Copy</button></div>
+        <div class="line"><span>03</span><div><h3>Check mailbox addresses and restart your tools</h3><code>npx -y @alloooshe/agent-inbox status</code></div><button class="copy">Copy</button></div>
       </div>
     </div>
   </section>
