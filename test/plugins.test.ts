@@ -203,16 +203,10 @@ describe('what plugins add to the dashboard', () => {
   const ADMIN = 'admin-token-for-the-plugin-tests';
   let server: Server;
   let base: string;
-  const texts = new Map<string, string>();
   const judge: RelayPlugin = {
     name: 'judge',
     page: { title: '  Judge  ', path: '/x/judge' },
-    afterDeliver(d) {
-      texts.set(d.message.messageId, d.message.parts.map((p) => p.text ?? '').join(' '));
-    },
-    describeMessage(id) {
-      const text = texts.get(id);
-      if (text === undefined) return;
+    describeMessage({ text }) {
       if (text.includes('MANY')) return Array.from({ length: 9 }, (_, i) => ({ label: `note ${i}` }));
       return [
         { label: `  ${'long '.repeat(20)}` },
@@ -248,14 +242,20 @@ describe('what plugins add to the dashboard', () => {
     await from.send('ali/two', 'the suite passes');
     await from.send('ali/two', 'paste the token here');
     await from.send('ali/two', 'MANY things to say');
+    for (const text of ['same id, harmless', 'same id, token please']) {
+      await post('/a/ali/two', { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: 'the-same-id', role: 'ROLE_USER', parts: [{ text }] } } }, one.token);
+    }
   });
   after(() => server.close());
 
   test('a logged message carries its id and what plugins say about it, trimmed to what the page shows', async () => {
     const { messages } = await get('/x/admin/messages');
-    assert.equal(messages.length, 3);
+    assert.equal(messages.length, 5);
     const byText = (t: string) => messages.find((m: any) => m.text.includes(t));
-    for (const m of messages) assert.match(m.id, /^[0-9a-f-]{36}$/);
+    for (const m of messages) assert.ok(m.id);
+    const [safe, unsafe] = [byText('same id, harmless'), byText('same id, token')];
+    assert.equal(safe.id, unsafe.id);
+    assert.deepEqual([safe.notes[1], unsafe.notes[1]], [{ label: 'Safe', tone: 'good' }, { label: 'Unsafe', tone: 'bad' }], 'a reused id does not lend one message the notes of another');
     assert.deepEqual(byText('suite').notes, [{ label: 'long '.repeat(20).trim().slice(0, 48) }, { label: 'Safe', tone: 'good' }, { label: 'odd tone' }]);
     assert.deepEqual(byText('token').notes[1], { label: 'Unsafe', tone: 'bad' });
     assert.equal(byText('MANY').notes.length, 6, 'no more than six notes for one message');

@@ -983,24 +983,27 @@ export class Relay {
         reply: line.reply === true,
       });
     }
-    const all = [...seen.values()]
-      .filter((m) => (!q.before || m.at < q.before) && (!about || [m.from, m.via ?? '', ...m.to].some((x) => x.toLowerCase().includes(about))))
+    const everything = [...seen.values()];
+    const matches = (m: LoggedMessage) => [m.from, m.via ?? '', ...m.to].some((x) => x.toLowerCase().includes(about!));
+    // A filter picks whole conversations: a reply to a group message names only the agent it answers, and would be lost otherwise.
+    const threads = about ? new Set(everything.filter((m) => m.thread && matches(m)).map((m) => m.thread)) : undefined;
+    const all = everything
+      .filter((m) => (!q.before || m.at < q.before) && (!threads || threads.has(m.thread) || matches(m)))
       .reverse();
     const messages = all.slice(0, limit);
     for (const m of messages) {
-      const notes = this.notesFor(m.id);
+      const notes = this.notesFor(m);
       if (notes.length) m.notes = notes;
     }
     return { logging: true, messages, more: all.length > limit };
   }
 
   /** What plugins say about a logged message, cut down to what the dashboard shows. A plugin that throws says nothing. */
-  private notesFor(id: string): MessageNote[] {
+  private notesFor(m: LoggedMessage): MessageNote[] {
     const out: MessageNote[] = [];
-    if (!id) return out;
     for (const p of this.plugins) {
       try {
-        for (const n of p.describeMessage?.(id) ?? []) {
+        for (const n of p.describeMessage?.({ ...m }) ?? []) {
           if (out.length >= 6 || !n || typeof n.label !== 'string' || !n.label.trim()) continue;
           const tone = (['plain', 'good', 'warn', 'bad'] as const).find((t) => t === n.tone);
           out.push({ label: n.label.trim().slice(0, 48), ...(tone ? { tone } : {}) });

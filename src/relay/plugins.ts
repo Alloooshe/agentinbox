@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026 Ali (https://github.com/Alloooshe)
+import type { LoggedMessage } from './server.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Message, Part, Task } from '../core/a2a.js';
 import type { Agent, InboxItem, Owner, Store } from './store.js';
@@ -39,9 +40,10 @@ export interface RelayPlugin {
   policy?(): Record<string, unknown>;
   /**
    * Short notes about one logged message, shown beside it on the operator's dashboard: a topic, a warning.
-   * Called with the message's id each time the dashboard reads the message log, so keep it to a lookup.
+   * Called with the message each time the dashboard reads the message log, so keep it to a lookup.
+   * The sender chooses a message's id and can use one twice: tell messages apart by id, sender and text together.
    */
-  describeMessage?(messageId: string): MessageNote[] | void;
+  describeMessage?(message: LoggedMessage): MessageNote[] | void;
   /** A page of the plugin's own that the dashboard links to. Its path starts with /x/<plugin name>. */
   page?: { title: string; path: string };
   close?(): void;

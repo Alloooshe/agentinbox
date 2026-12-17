@@ -328,8 +328,8 @@ describe('what was said, on a relay that logs messages', () => {
   });
 
   test('it can be narrowed to one mailbox or group, and read a page at a time', async () => {
-    assert.deepEqual((await messages('?about=ali/consult')).messages.map((m) => m.text), ['Who owns the auth module?']);
-    assert.deepEqual((await messages('?about=alex/claude-air')).messages.map((m) => m.text), ['A private word.', 'Who owns the auth module?']);
+    assert.deepEqual((await messages('?about=ali/consult')).messages.map((m) => m.text), ['K does.', 'Who owns the auth module?'], 'the reply comes with the conversation it belongs to');
+    assert.deepEqual((await messages('?about=alex/claude-air')).messages.map((m) => m.text), ['A private word.', 'K does.', 'Who owns the auth module?']);
     assert.deepEqual((await messages('?about=nobody')).messages, []);
     const page = await messages('?limit=2');
     assert.deepEqual([page.messages.length, page.more], [2, true]);
