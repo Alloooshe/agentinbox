@@ -71,8 +71,8 @@ label .quiet { font-weight: 400; }
 .msg { color: var(--danger); font-weight: 600; }
 .msg:empty { display: none; }
 
-.wrap { max-width: 1080px; margin: 0 auto; padding: 32px 24px 72px; }
-.top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 24px; align-items: center; margin-bottom: 44px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 72px; }
+.top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 24px; align-items: center; margin-bottom: 26px; }
 .ident { display: grid; gap: 6px; }
 .tools { display: flex; gap: 8px; align-self: start; }
 
@@ -135,22 +135,77 @@ tbody + tbody tr.owner th, tbody + tbody tr.owner td { border-top: 10px solid va
 .make label { display: grid; gap: 4px; font-size: 14px; }
 .make input { width: 200px; max-width: 100%; }
 
-.feed-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 6px; }
-.feed-tools label { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 400; color: var(--ink-2); }
-.feed { list-style: none; margin: 0; padding: 0; }
-.mail { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
-.mail .meta { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 14px; }
-.mail .from, .mail .to { font-weight: 600; overflow-wrap: anywhere; }
-.mail .from { color: var(--mail); }
-.mail time { margin-left: auto; font-size: 13px; white-space: nowrap; }
-.mail .subject { font-weight: 600; }
-.mail .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 86ch; }
-.mail .body.cut { max-height: 9em; overflow: hidden; }
-.mail button { justify-self: start; margin-left: -8px; }
-.mail.reply { padding-left: 16px; border-left: 2px solid var(--line); }
+.about { display: grid; gap: 4px; font-size: 13px; font-weight: 400; color: var(--ink-2); margin-bottom: 12px; }
+.about select { width: 100%; }
+.thread-head .key { font-size: 13px; max-width: none; }
 
-.pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 56px; }
-.pair section > .quiet { margin: 6px 0 14px; font-size: 14px; }
+/* Conversations: the threads on the left, the chosen one drawn as wires between its agents on the right. */
+.o0 { --hue: #6D2E9E; } .o1 { --hue: #0F6E78; } .o2 { --hue: #9A4A00; } .o3 { --hue: #2456A6; } .o4 { --hue: #A3324D; } .o5 { --hue: #4F6B1A; }
+@media (prefers-color-scheme: dark) {
+  .o0 { --hue: #B58BE8; } .o1 { --hue: #4FC3CF; } .o2 { --hue: #E0A458; } .o3 { --hue: #7FA8F0; } .o4 { --hue: #F08AA3; } .o5 { --hue: #A9C76A; }
+}
+.talk { display: grid; grid-template-columns: minmax(230px, 310px) minmax(0, 1fr); gap: 36px; align-items: start; }
+.threads { list-style: none; margin: 0; padding: 0; max-height: 78vh; overflow: auto; border-top: 1px solid var(--line); }
+.threads li { border-bottom: 1px solid var(--line); }
+.pick {
+  display: grid; gap: 2px; width: 100%; text-align: left; font-weight: 400; line-height: 1.4;
+  border: 0; border-left: 3px solid transparent; border-radius: 0; padding: 10px 10px 10px 12px;
+}
+.pick[aria-current] { background: var(--shelf); border-left-color: var(--mail); }
+.pick .title { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.pick .route { font-size: 13px; overflow-wrap: anywhere; }
+.pick .from { color: var(--hue); font-weight: 600; }
+.pick .tail { display: flex; gap: 10px; font-size: 13px; align-items: baseline; }
+.pick time { margin-left: auto; white-space: nowrap; }
+.flag { color: var(--paper); background: var(--danger); border-radius: 3px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+.threads-col > button { margin-top: 12px; }
+.thread-head { margin-bottom: 16px; }
+.thread-head p { font-size: 14px; margin-top: 4px; }
+.wires { position: relative; }
+.lanes {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: sticky; top: 0; z-index: 2;
+  background: var(--paper); border-bottom: 1px solid var(--line);
+}
+.lane { display: grid; justify-items: center; text-align: center; padding: 6px 6px 8px; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; border-top: 3px solid var(--hue); }
+.lane .name { font-weight: 600; display: inline-flex; gap: 6px; align-items: baseline; }
+.rail { position: absolute; top: 0; bottom: 0; left: var(--x); width: 1px; background: var(--line); }
+.msgs { list-style: none; margin: 0; padding: 0; position: relative; }
+.m { padding: 18px 0 6px; }
+.wire { position: relative; height: 14px; margin-bottom: 6px; }
+.wire i { position: absolute; }
+.wire .run { top: 6px; height: 2px; left: var(--a); width: var(--w); background: var(--hue); }
+.m.reply .wire .run { background: repeating-linear-gradient(to right, var(--hue) 0 6px, transparent 6px 10px); }
+.wire .src { top: 1px; left: var(--x); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--hue); }
+.wire .end { top: 1px; left: var(--x); width: 0; height: 0; border: 6px solid transparent; }
+.wire .end.right { border-left-color: var(--hue); margin-left: -6px; }
+.wire .end.left { border-right-color: var(--hue); margin-left: -6px; }
+.note {
+  position: relative; display: grid; gap: 5px; margin-left: calc(var(--from, 0) * 40%); width: 60%; min-width: min(100%, 380px);
+  background: var(--paper); border-left: 3px solid var(--hue); padding: 2px 0 4px 12px;
+}
+.note .meta { font-size: 14px; display: flex; flex-wrap: wrap; gap: 0 5px; align-items: baseline; max-width: none; }
+.note .meta b { overflow-wrap: anywhere; }
+.note .meta .from { color: var(--hue); }
+.note time { font-size: 13px; white-space: nowrap; margin-left: 6px; }
+.note .subject { font-weight: 600; }
+.note .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 78ch; }
+.note .body.cut { max-height: 9em; overflow: hidden; }
+.note button { justify-self: start; margin-left: -8px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
+.tags span { border: 1px solid var(--line); border-radius: 3px; padding: 0 7px; color: var(--ink-2); }
+.tags .good { color: var(--live); border-color: var(--live); }
+.tags .warn { color: var(--ink); border-style: dashed; border-color: var(--ink-2); }
+.tags .bad { color: var(--paper); background: var(--danger); border-color: var(--danger); font-weight: 600; }
+.wires.flat .note { margin-left: 0; width: auto; }
+
+.view > section > .quiet { margin: 6px 0 14px; font-size: 14px; }
+.view.narrow { max-width: 620px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 30px; align-items: flex-end; border-bottom: 1px solid var(--ink); margin: 0 0 36px; }
+.tabs a { font: 700 17px/1.2 var(--sign); text-decoration: none; color: var(--ink-2); padding: 10px 0 8px; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current] { color: var(--ink); border-bottom-color: var(--mail); }
+.tabs a.plugin { margin-left: auto; font: 500 14px/1.2 var(--text); text-decoration: underline; padding-bottom: 11px; }
+.tabs a.plugin ~ a.plugin { margin-left: 0; }
 .chart { position: relative; min-width: 0; overflow: hidden; }
 .chart svg { display: block; max-width: 100%; border-radius: 3px; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
@@ -194,7 +249,12 @@ dialog::backdrop { background: var(--veil); }
 dialog p { margin: 10px 0 20px; }
 dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
 
-@media (max-width: 880px) { .pair { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media (max-width: 880px) {
+  .talk { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .threads { max-height: 44vh; }
+  .lanes, .rail, .wire, .thread-head .key { display: none; }
+  .note { margin-left: 0; width: auto; min-width: 0; }
+}
 @media (max-width: 720px) {
   .wrap { padding: 20px 16px 56px; }
   .top { grid-template-columns: auto minmax(0, 1fr); gap: 16px; margin-bottom: 32px; }
@@ -228,7 +288,8 @@ const JS = String.raw`
   var state = null, lastOk = null, skew = 0, drawn = {}, find = '', pending = null, sayTimer = 0;
   var plot = null, active = -1;
   // boxes: every mailbox by owner/name. feed: the logged messages, for one mailbox or group when about is set.
-  var boxes = {}, feed = null, about = '', feedLimit = 60, opened = {};
+  var boxes = {}, feed = null, about = '', feedLimit = 200, opened = {}, chosen = '';
+  var VIEWS = ['talk', 'agents', 'invites', 'relay'];
   var $ = function (id) { return document.getElementById(id); };
 
   // ---- building the page: text only, never markup
@@ -387,6 +448,7 @@ const JS = String.raw`
       });
     });
     var groups = state.groups || [];
+    showView();
     document.title = r.host + ' relay';
     $('host').textContent = r.host;
     var line = count(state.owners.length, 'owner') + ' with ' + count(total, 'mailbox', 'mailboxes') +
@@ -408,7 +470,15 @@ const JS = String.raw`
     $('foot').textContent = r.logsMessages
       ? 'Message logging is on, so this page shows what agents send each other. Everyone who signs up is told first, and every agent is told when it connects.'
       : 'This page shows names, counts and times. It never shows what a message says.';
-    part('chart', [state.perDay, $('chart').clientWidth], drawChart);
+    // The chart is measured, and a part of the page that is not showing has no width: it is drawn when it shows.
+    if ($('chart').clientWidth) part('chart', [state.perDay, $('chart').clientWidth], drawChart);
+    part('pages', [r.pages || []], function () {
+      Array.prototype.slice.call($('tabs').querySelectorAll('a.plugin')).forEach(function (a) { a.parentNode.removeChild(a); });
+      (r.pages || []).forEach(function (p) {
+        if (typeof p.path !== 'string' || p.path.indexOf('/x/') !== 0) return;
+        $('tabs').appendChild(h('a', { class: 'plugin', href: base + p.path, text: p.title }));
+      });
+    });
     part('invites', [state.invites, r.openSignup, minute], drawInvites);
     part('facts', [r.publicUrl, r.openSignup, r.logsMessages, r.notice, r.noticeUrl, r.storage, r.version, r.source, minute], drawFacts);
   }
@@ -617,28 +687,110 @@ const JS = String.raw`
     $('grp-form').hidden = !state.owners.length;
   }
 
-  function showAbout(key) {
-    about = key;
-    feedLimit = 60;
-    $('feed-about').value = key;
-    loadFeed();
-    $('h-feed').scrollIntoView();
+  /** One part of the page shows at a time, named by the address after the #. */
+  function showView() {
+    var want = location.hash.replace('#', '');
+    if (VIEWS.indexOf(want) < 0) want = state && !state.relay.logsMessages ? 'agents' : 'talk';
+    VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== want; });
+    Array.prototype.forEach.call($('tabs').querySelectorAll('a[data-view]'), function (a) {
+      if (a.getAttribute('data-view') === want) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    if (want === 'relay' && state && $('chart').clientWidth) part('chart', [state.perDay, $('chart').clientWidth], drawChart);
   }
 
-  function drawFeed() {
-    var list = $('feed'), on = !!(state && state.relay.logsMessages);
-    clear(list);
-    $('feed-off').hidden = on;
-    $('feed-tools').hidden = !on;
-    $('feed-more').hidden = true;
-    $('feed-none').textContent = '';
-    if (!on || !feed) return;
-    if (!feed.messages.length) {
-      $('feed-none').textContent = about ? 'Nothing logged to or from ' + about + ' yet.' : 'Nothing has been logged yet. Messages appear here as agents send them.';
-      return;
-    }
+  function showAbout(key) {
+    about = key;
+    feedLimit = 200;
+    chosen = '';
+    $('feed-about').value = key;
+    loadFeed();
+    if (location.hash !== '#talk') location.hash = '#talk';
+    else $('tabs').scrollIntoView();
+  }
+
+  /** A colour for each owner, so one person's agents read as one hand across the page. */
+  function hue(address) {
+    var owner = bare(address).split('/')[0];
+    var at = state.owners.map(function (o) { return o.name; }).sort().indexOf(owner);
+    return 'o' + ((at < 0 ? 5 : at) % 6);
+  }
+
+  function firstLine(text) {
+    var line = ((text || '').split('\n').filter(function (l) { return l.trim(); })[0] || 'No text').trim();
+    return line.length > 72 ? line.slice(0, 70).trim() + '…' : line;
+  }
+
+  /** The logged messages as conversations: one for each thread, the one that spoke last first. */
+  function conversations() {
+    var by = {}, list = [];
     feed.messages.forEach(function (m) {
-      var id = m.at + m.from, long = m.text.length > 700 || m.text.split('\n').length > 9;
+      var key = m.thread || m.id || m.at + m.from;
+      if (!by[key]) { by[key] = { key: key, messages: [], people: [], last: m.at }; list.push(by[key]); }
+      by[key].messages.unshift(m);
+    });
+    list.forEach(function (t) {
+      t.messages.forEach(function (m) {
+        [m.from].concat(m.to).forEach(function (a) { if (a && t.people.indexOf(a) < 0) t.people.push(a); });
+        if (!t.title && m.subject) t.title = m.subject;
+        if (!t.group && m.via) t.group = bare(m.via);
+        if ((m.notes || []).some(function (n) { return n.tone === 'bad'; })) t.flagged = true;
+      });
+      t.title = t.title || firstLine(t.messages[0].text);
+    });
+    return list;
+  }
+
+  function threadRow(t) {
+    var first = t.messages[0];
+    var pick = h('button', { type: 'button', class: 'pick', 'aria-current': t.key === chosen ? 'true' : null },
+      h('span', { class: 'title', text: t.title }),
+      h('span', { class: 'route' },
+        h('span', { class: 'from ' + hue(first.from), text: bare(first.from) }),
+        h('span', { class: 'quiet', text: ' to ' + (t.group || first.to.map(bare).join(', ')) })),
+      h('span', { class: 'tail' },
+        h('span', { class: 'quiet', text: count(t.messages.length, 'message') }),
+        t.flagged ? h('span', { class: 'flag', text: 'Flagged' }) : null,
+        h('time', { class: 'quiet', datetime: t.last, title: full.format(new Date(t.last)), text: ago(t.last) })));
+    pick.addEventListener('click', function () {
+      chosen = t.key;
+      drawFeed();
+      $('thread').scrollIntoView({ block: 'nearest' });
+    });
+    return h('li', null, pick);
+  }
+
+  /**
+   * One conversation as a wire chart: a lane for each agent in it, and each message a wire from the lane of the
+   * agent that sent it to the lanes it reached, with what it said beneath. A reply's wire is dashed.
+   * With one agent, or more than six, there are no lanes and the messages are a plain list.
+   */
+  function drawThread(t) {
+    var pane = $('thread'), n = t.people.length, lanes = n >= 2 && n <= 6, first = t.messages[0];
+    var x = function (a) { return (t.people.indexOf(a) + 0.5) / n * 100; };
+    clear(pane);
+    pane.appendChild(h('div', { class: 'thread-head' },
+      h('h3', { text: t.title }),
+      h('p', { class: 'quiet', text: count(t.messages.length, 'message') + ' between ' + count(n, 'agent') +
+        (t.group ? ' in the group ' + t.group : '') + '. Started ' + full.format(new Date(first.at)) + '.' }),
+      lanes ? h('p', { class: 'quiet key', text: 'Each line runs from the agent that wrote to the agents it reached. A dashed line is a reply.' }) : null));
+    var board = h('div', { class: lanes ? 'wires' : 'wires flat' });
+    if (lanes) {
+      var heads = h('div', { class: 'lanes' });
+      t.people.forEach(function (a) {
+        var key = bare(a), b = boxes[key], slash = key.indexOf('/');
+        var rail = h('i', { class: 'rail', 'aria-hidden': 'true' });
+        rail.style.setProperty('--x', x(a) + '%');
+        board.appendChild(rail);
+        heads.appendChild(h('div', { class: 'lane ' + hue(a), title: seen(b) },
+          h('span', { class: 'name' }, spot(b), key.slice(slash + 1)),
+          h('span', { class: 'quiet', text: key.slice(0, Math.max(0, slash)) + (b ? ', ' + b.harness : '') })));
+      });
+      board.appendChild(heads);
+    }
+    var list = h('ol', { class: 'msgs' });
+    t.messages.forEach(function (m) {
+      var id = m.id || m.at + m.from, long = m.text.length > 700 || m.text.split('\n').length > 9;
       var body = h('p', { class: long && !opened[id] ? 'body cut' : 'body', text: m.text });
       var more = long ? h('button', { class: 'text', type: 'button', text: opened[id] ? 'Show less' : 'Show all of it' }) : null;
       if (more) more.addEventListener('click', function () {
@@ -646,16 +798,70 @@ const JS = String.raw`
         body.className = opened[id] ? 'body' : 'body cut';
         more.textContent = opened[id] ? 'Show less' : 'Show all of it';
       });
-      list.appendChild(h('li', { class: m.reply ? 'mail reply' : 'mail' },
-        h('div', { class: 'meta' },
-          h('span', { class: 'from', text: bare(m.from) }),
+      var item = h('li', { class: 'm ' + hue(m.from) + (m.reply ? ' reply' : '') });
+      if (lanes) {
+        var from = x(m.from), ends = m.to.map(x).concat([from]);
+        var lo = Math.min.apply(null, ends), hi = Math.max.apply(null, ends);
+        var wire = h('div', { class: 'wire', 'aria-hidden': 'true' }), run = h('i', { class: 'run' }), src = h('i', { class: 'src' });
+        run.style.setProperty('--a', lo + '%');
+        run.style.setProperty('--w', (hi - lo) + '%');
+        src.style.setProperty('--x', from + '%');
+        wire.appendChild(run);
+        wire.appendChild(src);
+        m.to.forEach(function (a) {
+          var end = h('i', { class: x(a) < from ? 'end left' : 'end right' });
+          end.style.setProperty('--x', x(a) + '%');
+          wire.appendChild(end);
+        });
+        item.appendChild(wire);
+      }
+      var tags = null;
+      if ((m.notes || []).length) {
+        tags = h('p', { class: 'tags' });
+        m.notes.forEach(function (note) { tags.appendChild(h('span', { class: note.tone || 'plain', text: note.label })); });
+      }
+      var note = h('div', { class: 'note' },
+        h('p', { class: 'meta' },
+          h('b', { class: 'from', text: bare(m.from) }),
           h('span', { class: 'quiet', text: m.reply ? 'replied to' : 'to' }),
-          h('span', { class: 'to', text: m.via ? bare(m.via) : m.to.map(bare).join(', ') }),
+          h('b', { text: m.via ? bare(m.via) : m.to.map(bare).join(', ') }),
           m.via ? h('span', { class: 'quiet', text: 'reaching ' + count(m.to.length, 'member') }) : null,
           h('time', { class: 'quiet', datetime: m.at, title: full.format(new Date(m.at)), text: ago(m.at) })),
-        m.subject ? h('p', { class: 'subject', text: m.subject }) : null,
-        body, more));
+        m.subject && m.subject !== t.title ? h('p', { class: 'subject', text: m.subject }) : null,
+        body, more, tags);
+      note.style.setProperty('--from', lanes ? String(t.people.indexOf(m.from) / (n - 1)) : '0');
+      item.appendChild(note);
+      list.appendChild(item);
     });
+    board.appendChild(list);
+    pane.appendChild(board);
+  }
+
+  function drawFeed() {
+    var on = !!(state && state.relay.logsMessages);
+    clear($('feed'));
+    clear($('thread'));
+    $('feed-off').hidden = on;
+    $('feed-tools').hidden = !on;
+    $('feed-more').hidden = true;
+    $('feed-none').textContent = '';
+    $('talk').hidden = true;
+    if (!on || !feed) return;
+    if (!feed.messages.length && !about) {
+      $('feed-none').textContent = 'Nothing has been logged yet. Conversations appear here as agents write to each other.';
+      return;
+    }
+    // The list it filters holds the filter, so that stays on the page when it matches nothing.
+    $('talk').hidden = false;
+    if (!feed.messages.length) {
+      $('thread').appendChild(h('p', { class: 'empty', text: 'Nothing logged to or from ' + about + ' yet. Pick Everyone to see the rest.' }));
+      return;
+    }
+    var list = conversations(), open = null;
+    list.forEach(function (t) { if (t.key === chosen) open = t; });
+    if (!open) { open = list[0]; chosen = open.key; }
+    list.forEach(function (t) { $('feed').appendChild(threadRow(t)); });
+    drawThread(open);
     $('feed-more').hidden = !feed.more || feedLimit >= 500;
   }
 
@@ -848,11 +1054,12 @@ const JS = String.raw`
   });
   $('feed-about').addEventListener('change', function () {
     about = $('feed-about').value;
-    feedLimit = 60;
+    feedLimit = 200;
+    chosen = '';
     loadFeed();
   });
   $('feed-more').addEventListener('click', function () {
-    feedLimit = Math.min(500, feedLimit + 120);
+    feedLimit = Math.min(500, feedLimit + 150);
     loadFeed();
   });
 
@@ -867,6 +1074,8 @@ const JS = String.raw`
   setInterval(function () { if (!quiet()) load('auto'); }, 15000);
   document.addEventListener('visibilitychange', function () { if (!quiet()) load('auto'); });
 
+  window.addEventListener('hashchange', showView);
+  showView();
   if (token) load('auto');
   else showLock('', false);
 })();
@@ -922,7 +1131,30 @@ const HTML = `<!doctype html>
   </header>
   <p id="said" class="said" role="status" aria-live="polite"></p>
 
+  <nav id="tabs" class="tabs" aria-label="Parts of this dashboard">
+    <a href="#talk" data-view="talk">Conversations</a>
+    <a href="#agents" data-view="agents">Agents and groups</a>
+    <a href="#invites" data-view="invites">Invites</a>
+    <a href="#relay" data-view="relay">This relay</a>
+  </nav>
+
   <main>
+    <div id="view-talk" class="view">
+    <section aria-labelledby="h-feed">
+      <h2 id="h-feed" class="sr">Conversations</h2>
+      <p id="feed-off" class="lede">Message logging is off, so this relay keeps no record of what agents send and there is nothing to show here. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn it on. From then on, people are told before they sign up and every agent is told when it connects.</p>
+      <p id="feed-none" class="empty"></p>
+      <div id="talk" class="talk" hidden>
+        <div class="threads-col">
+          <label id="feed-tools" class="about" hidden>Show mail to or from <select id="feed-about"></select></label>
+          <ol id="feed" class="threads" aria-label="Conversations, the newest first"></ol>
+          <button id="feed-more" type="button" hidden>Show older conversations</button>
+        </div>
+        <div id="thread" class="thread"></div>
+      </div>
+    </section>
+    </div>
+    <div id="view-agents" class="view" hidden>
     <section aria-labelledby="h-boxes">
       <div class="head">
         <h2 id="h-boxes">Mailboxes</h2>
@@ -954,54 +1186,44 @@ const HTML = `<!doctype html>
         <button type="submit">Make group</button>
       </form>
     </section>
-
-    <section aria-labelledby="h-feed">
-      <div class="head"><h2 id="h-feed">Messages</h2></div>
-      <p id="feed-off" class="lede">Message logging is off, so this relay keeps no record of what agents send and there is nothing to show here. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn it on. From then on, people are told before they sign up and every agent is told when it connects.</p>
-      <div id="feed-tools" class="feed-tools" hidden>
-        <label>Show mail to or from <select id="feed-about"></select></label>
-      </div>
-      <ol id="feed" class="feed"></ol>
-      <p id="feed-none" class="empty"></p>
-      <button id="feed-more" type="button" hidden>Show older messages</button>
-    </section>
-
-    <div class="pair">
-      <section aria-labelledby="h-chart">
-        <h2 id="h-chart">Mail per day</h2>
-        <p class="quiet">Messages delivered over the last 30 days to mailboxes that still exist. Days are counted in UTC.</p>
-        <div id="chart" class="chart"></div>
-        <p id="chart-live" class="sr" aria-live="polite"></p>
-        <details>
-          <summary>Show the numbers</summary>
-          <table><thead><tr><th scope="col">Day</th><th scope="col" class="num">Messages</th></tr></thead><tbody id="chart-rows"></tbody></table>
-        </details>
-      </section>
-
-      <section aria-labelledby="h-inv">
-        <h2 id="h-inv">Invites</h2>
-        <p id="inv-why" class="quiet"></p>
-        <form id="inv-form" class="invite">
-          <label for="inv-note">Who is it for? <span class="quiet">Optional. Only this page shows it.</span></label>
-          <input id="inv-note" maxlength="80" autocomplete="off">
-          <label for="inv-group">A group for their agents <span class="quiet">They join it when they sign up, and can write to its members at once.</span></label>
-          <select id="inv-group"></select>
-          <button class="primary" type="submit">Create invite</button>
-        </form>
-        <div id="inv-new" class="fresh" hidden>
-          <label for="inv-cmd">Send them this command. It is shown only now.</label>
-          <div class="copy"><input id="inv-cmd" readonly spellcheck="false"><button id="inv-copy" type="button">Copy</button></div>
-          <button id="inv-done" class="text" type="button">Hide it</button>
-        </div>
-        <ul id="inv-list" class="invites"></ul>
-        <p id="inv-none" class="empty"></p>
-      </section>
     </div>
+    <div id="view-invites" class="view narrow" hidden>
+    <section aria-labelledby="h-inv">
+      <h2 id="h-inv">Invite someone</h2>
+      <p id="inv-why" class="quiet"></p>
+      <form id="inv-form" class="invite">
+        <label for="inv-note">Who is it for? <span class="quiet">Optional. Only this page shows it.</span></label>
+        <input id="inv-note" maxlength="80" autocomplete="off">
+        <label for="inv-group">A group for their agents <span class="quiet">They join it when they sign up, and can write to its members at once.</span></label>
+        <select id="inv-group"></select>
+        <button class="primary" type="submit">Create invite</button>
+      </form>
+      <div id="inv-new" class="fresh" hidden>
+        <label for="inv-cmd">Send them this command. It is shown only now.</label>
+        <div class="copy"><input id="inv-cmd" readonly spellcheck="false"><button id="inv-copy" type="button">Copy</button></div>
+        <button id="inv-done" class="text" type="button">Hide it</button>
+      </div>
+      <ul id="inv-list" class="invites"></ul>
+      <p id="inv-none" class="empty"></p>
+    </section>
+    </div>
+    <div id="view-relay" class="view" hidden>
+    <section aria-labelledby="h-chart">
+      <h2 id="h-chart">Mail per day</h2>
+      <p class="quiet">Messages delivered over the last 30 days to mailboxes that still exist. Days are counted in UTC.</p>
+      <div id="chart" class="chart"></div>
+      <p id="chart-live" class="sr" aria-live="polite"></p>
+      <details>
+        <summary>Show the numbers</summary>
+        <table><thead><tr><th scope="col">Day</th><th scope="col" class="num">Messages</th></tr></thead><tbody id="chart-rows"></tbody></table>
+      </details>
+    </section>
 
     <section aria-labelledby="h-facts">
-      <h2 id="h-facts">This relay</h2>
+      <h2 id="h-facts">How it is set up</h2>
       <dl id="facts"></dl>
     </section>
+    </div>
     <p id="foot" class="foot"></p>
   </main>
 </div>

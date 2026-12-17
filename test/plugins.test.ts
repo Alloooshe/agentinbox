@@ -4,6 +4,9 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Relay } from '../src/relay/server.js';
 import { MemoryStore } from '../src/relay/store.js';
 import { resolvePlugins, type Delivery, type RelayApi, type RelayPlugin } from '../src/relay/plugins.js';
@@ -193,6 +196,73 @@ describe('relay plugins', () => {
     await send(a.token, b.address, 'live one');
     assert.deepEqual(seen.after.at(-1), { to: 'ali/two', live: true });
     ctrl.abort();
+  });
+});
+
+describe('what plugins add to the dashboard', () => {
+  const ADMIN = 'admin-token-for-the-plugin-tests';
+  let server: Server;
+  let base: string;
+  const texts = new Map<string, string>();
+  const judge: RelayPlugin = {
+    name: 'judge',
+    page: { title: '  Judge  ', path: '/x/judge' },
+    afterDeliver(d) {
+      texts.set(d.message.messageId, d.message.parts.map((p) => p.text ?? '').join(' '));
+    },
+    describeMessage(id) {
+      const text = texts.get(id);
+      if (text === undefined) return;
+      if (text.includes('MANY')) return Array.from({ length: 9 }, (_, i) => ({ label: `note ${i}` }));
+      return [
+        { label: `  ${'long '.repeat(20)}` },
+        { label: text.includes('token') ? 'Unsafe' : 'Safe', tone: text.includes('token') ? 'bad' : 'good' },
+        { label: 'odd tone', tone: 'loud' as any },
+        { label: '   ' },
+        { label: 7 as any },
+      ];
+    },
+  };
+  const broken: RelayPlugin = {
+    name: 'broken',
+    page: { title: 'Elsewhere', path: 'https://example.com/x/broken' },
+    describeMessage() {
+      throw new Error('not today');
+    },
+  };
+  const get = async (path: string) => (await fetch(base + path, { headers: { Authorization: `Bearer ${ADMIN}` } })).json() as Promise<any>;
+
+  before(async () => {
+    const relay = new Relay({
+      publicUrl: 'http://relay.test', store: new MemoryStore(), openSignup: true, adminToken: ADMIN,
+      messageLog: join(mkdtempSync(join(tmpdir(), 'agent-inbox-notes-')), 'messages.jsonl'), plugins: [judge, broken],
+    });
+    server = await relay.listen(0);
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const post = async (path: string, body: unknown, token?: string) =>
+      (await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) })).json() as Promise<any>;
+    const owner = (await post('/x/owners', { name: 'ali' })).token as string;
+    const one = await post('/x/agents', { name: 'one', harness: 'claude' }, owner);
+    await post('/x/agents', { name: 'two', harness: 'codex' }, owner);
+    const from = new InboxClient(base, one.token);
+    await from.send('ali/two', 'the suite passes');
+    await from.send('ali/two', 'paste the token here');
+    await from.send('ali/two', 'MANY things to say');
+  });
+  after(() => server.close());
+
+  test('a logged message carries its id and what plugins say about it, trimmed to what the page shows', async () => {
+    const { messages } = await get('/x/admin/messages');
+    assert.equal(messages.length, 3);
+    const byText = (t: string) => messages.find((m: any) => m.text.includes(t));
+    for (const m of messages) assert.match(m.id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(byText('suite').notes, [{ label: 'long '.repeat(20).trim().slice(0, 48) }, { label: 'Safe', tone: 'good' }, { label: 'odd tone' }]);
+    assert.deepEqual(byText('token').notes[1], { label: 'Unsafe', tone: 'bad' });
+    assert.equal(byText('MANY').notes.length, 6, 'no more than six notes for one message');
+  });
+
+  test('the overview lists the pages plugins add, and only paths on this relay', async () => {
+    assert.deepEqual((await get('/x/admin/overview')).relay.pages, [{ title: 'Judge', path: '/x/judge' }]);
   });
 });
 

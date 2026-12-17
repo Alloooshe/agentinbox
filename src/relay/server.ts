@@ -14,7 +14,7 @@ import { appendFileSync, mkdirSync, openSync, readSync, closeSync, fstatSync } f
 import { dirname } from 'node:path';
 import { PKG_NAME, PKG_VERSION } from '../core/pkg.js';
 import { DASHBOARD_CSP, DASHBOARD_PAGE } from './dashboard.js';
-import type { RelayPlugin, Delivery, RelayApi } from './plugins.js';
+import type { RelayPlugin, Delivery, RelayApi, MessageNote } from './plugins.js';
 
 export interface RelayOptions {
   /** Public base URL, e.g. https://inbox.example.com. Used in Agent Cards and as the host part of addresses. */
@@ -70,6 +70,8 @@ const POLICIES: readonly ContactPolicy[] = ['owner', 'contacts', 'open'];
 
 /** One message as the dashboard shows it. A group message is one entry, however many members it reached. */
 export interface LoggedMessage {
+  /** The message's id: the same for every member a group message reached. */
+  id: string;
   at: string;
   thread: string;
   from: string;
@@ -78,6 +80,8 @@ export interface LoggedMessage {
   subject?: string;
   text: string;
   reply: boolean;
+  /** What the relay's plugins say about this message, if anything. */
+  notes?: MessageNote[];
 }
 
 /** What a relay tells clients about itself before they trust it with mail. */
@@ -789,6 +793,7 @@ export class Relay {
         publicUrl: this.opts.publicUrl.replace(/\/$/, ''),
         package: PKG_NAME,
         version: PKG_VERSION,
+        pages: this.pluginPages(),
         startedAt: this.startedAt,
         now: today.toISOString(),
         storage: this.store.size(),
@@ -972,7 +977,7 @@ export class Relay {
         continue;
       }
       seen.set(key, {
-        at: line.at, thread: String(line.thread ?? ''), from: line.from, to: [String(line.to ?? '')],
+        id: String(line.id ?? line.task ?? ''), at: line.at, thread: String(line.thread ?? ''), from: line.from, to: [String(line.to ?? '')],
         ...(line.via ? { via: String(line.via) } : {}), ...(line.subject ? { subject: String(line.subject).slice(0, 300) } : {}),
         text: text.length > 20_000 ? `${text.slice(0, 20_000)}\n… (${text.length - 20_000} more characters)` : text,
         reply: line.reply === true,
@@ -981,7 +986,38 @@ export class Relay {
     const all = [...seen.values()]
       .filter((m) => (!q.before || m.at < q.before) && (!about || [m.from, m.via ?? '', ...m.to].some((x) => x.toLowerCase().includes(about))))
       .reverse();
-    return { logging: true, messages: all.slice(0, limit), more: all.length > limit };
+    const messages = all.slice(0, limit);
+    for (const m of messages) {
+      const notes = this.notesFor(m.id);
+      if (notes.length) m.notes = notes;
+    }
+    return { logging: true, messages, more: all.length > limit };
+  }
+
+  /** What plugins say about a logged message, cut down to what the dashboard shows. A plugin that throws says nothing. */
+  private notesFor(id: string): MessageNote[] {
+    const out: MessageNote[] = [];
+    if (!id) return out;
+    for (const p of this.plugins) {
+      try {
+        for (const n of p.describeMessage?.(id) ?? []) {
+          if (out.length >= 6 || !n || typeof n.label !== 'string' || !n.label.trim()) continue;
+          const tone = (['plain', 'good', 'warn', 'bad'] as const).find((t) => t === n.tone);
+          out.push({ label: n.label.trim().slice(0, 48), ...(tone ? { tone } : {}) });
+        }
+      } catch (err) {
+        console.error(`agent-inbox: plugin ${p.name} failed describing a message: ${(err as Error).message}`);
+      }
+    }
+    return out;
+  }
+
+  /** Pages that plugins add, for the dashboard to link to. Only paths under /x/ on this relay. */
+  private pluginPages(): { title: string; path: string }[] {
+    return this.plugins.flatMap((p) =>
+      p.page && typeof p.page.title === 'string' && typeof p.page.path === 'string' && /^\/x\/[A-Za-z0-9._~/-]+$/.test(p.page.path)
+        ? [{ title: p.page.title.trim().slice(0, 40), path: p.page.path }]
+        : []);
   }
 
   // ---------------------------------------------------------------- join link
