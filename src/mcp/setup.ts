@@ -35,6 +35,17 @@ export class SetupBlocked extends Error {
 
 export interface Mailbox { relay: string; address: string; token: string }
 
+/**
+ * An invite link is the relay's address and the invite code in one line: https://relay.example/j/inv_…
+ * Anything else is taken as a relay address.
+ */
+export function splitJoinLink(input: string | undefined): { relay?: string; invite?: string } {
+  const text = input?.trim();
+  if (!text) return {};
+  const m = text.match(/^(.*?)\/j\/(inv_[A-Za-z0-9_-]{8,80})\/?$/);
+  return m ? { relay: m[1], invite: m[2] } : { relay: text };
+}
+
 export function findMailbox(harness: string): Mailbox | undefined {
   const cfg = loadConfig();
   const a = cfg?.agents[harness];
@@ -76,10 +87,13 @@ async function waitFor<T>(read: () => T | undefined): Promise<T | undefined> {
   return undefined;
 }
 
-export async function setUp(harness: string, answers: SetupAnswers = {}): Promise<{ mailbox: Mailbox; notice: string[]; created: boolean }> {
+export async function setUp(harness: string, given: SetupAnswers = {}): Promise<{ mailbox: Mailbox; notice: string[]; created: boolean; groups: string[] }> {
   const existing = findMailbox(harness);
-  if (existing) return { mailbox: existing, notice: [], created: false };
+  if (existing) return { mailbox: existing, notice: [], created: false, groups: [] };
 
+  // Someone who was sent an invite link pastes it where the relay address goes.
+  const link = splitJoinLink(given.relay);
+  const answers: SetupAnswers = { ...given, relay: link.relay, invite: given.invite ?? link.invite };
   let cfg = loadConfig();
   let notice: string[] = [];
   const relay = cfg?.relay ?? cleanRelay(answers.relay);
@@ -118,11 +132,11 @@ export async function setUp(harness: string, answers: SetupAnswers = {}): Promis
     const latest = loadConfig() ?? cfg;
     latest.agents[harness] = { ...latest.agents[harness], address: r.address, token: r.token };
     saveConfig(latest);
-    return { mailbox: { relay: latest.relay, address: r.address, token: r.token }, notice, created: true };
+    return { mailbox: { relay: latest.relay, address: r.address, token: r.token }, notice, created: true, groups: Array.isArray(r.groups) ? r.groups : [] };
   } catch (e) {
     const status = (e as { status?: number }).status;
     const raced = status === 409 ? await waitFor(() => findMailbox(harness)) : undefined;
-    if (raced) return { mailbox: raced, notice, created: false };
+    if (raced) return { mailbox: raced, notice, created: false, groups: [] };
     throw new SetupBlocked(status ? 'failed' : 'unreachable', (e as Error).message, cfg.relay);
   }
 }

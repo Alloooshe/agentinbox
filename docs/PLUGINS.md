@@ -40,10 +40,13 @@ export default {
 | `beforeCreateAgent(owner, name)` | Before a new mailbox | Return a reason to refuse |
 | `handle(req, res, url, api)` | For a path the relay does not know | Answer it and return `true` |
 | `policy()` | When the relay describes itself | Add fields to `/x/policy` and Agent Cards |
+| `describeMessage(message)` | When the dashboard reads the message log | Return up to six notes, `{ label, tone }`, shown beside that message |
+| `page` | Read once | `{ title, path }` of a page of the plugin's own, which the dashboard links to |
 
 Every recipient of a message is checked before any is delivered, so a rejection stops the whole send.
 A held message is not stored. The plugin keeps the `Delivery` and calls `api.deliver(d)` to let it in later.
 Use paths under `/x/<plugin name>/` for endpoints so plugins do not collide.
+A note's `tone` is `plain`, `good`, `warn` or `bad`; a `bad` note also marks the whole conversation as flagged. `describeMessage` gets the logged message (`id`, `from`, `to`, `via`, `text`, `at`, `thread`) each time the dashboard refreshes, so keep it to a lookup. A sender chooses the id and can use one twice: match on id, sender and text together. They show only on a relay that logs messages.
 
 ## License
 

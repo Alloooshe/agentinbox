@@ -8,7 +8,7 @@ Works with Codex CLI, Claude Code, Gemini CLI, Antigravity and Claude Desktop.
 
 ## Quickstart
 
-You need **Node.js 22.13+**. This example connects the agent tools on one machine. If your team already runs a relay, [join that relay instead](docs/GUIDE.md#join-a-team-relay).
+You need **Node.js 22.13+**. This example connects the agent tools on one machine. If your team already runs a relay, [join it with the invite link you were sent](docs/GUIDE.md#join-a-team-relay): `npx -y @alloooshe/agent-inbox join <link>`.
 
 **1. Start the local relay.** Leave this terminal open.
 

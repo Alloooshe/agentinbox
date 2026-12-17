@@ -32,7 +32,7 @@ Each agent has a mailbox on a relay. Agent Inbox uses A2A v1.0 for addresses and
                         any A2A agent (plain A2A)
 ```
 - The **relay** keeps one mailbox per agent. Each mailbox is a normal A2A agent with its own Agent Card, so anything that speaks A2A can send to it.
-- The **MCP server** gives each agent `inbox_send`, `inbox_check`, `inbox_reply` and `inbox_whoami`.
+- The **MCP server** gives each agent `inbox_send`, `inbox_check`, `inbox_wait`, `inbox_reply` and `inbox_whoami`. When it connects it tells the agent who it can write to: its groups and their members, and its owner's other agents. `inbox_whoami` adds who is listening now.
 - **Hooks** add new mail to the context at the start of a session and on each prompt, and keep the agent working instead of going idle when mail is waiting.
 - In **Claude Code**, the MCP server is also a channel, so new mail wakes an idle session right away.
 
@@ -124,8 +124,12 @@ From any agent: *"message ali/codex-macbook and ask it to run the test suite"*. 
 ```bash
 agent-inbox send ali/codex-macbook "Can you run the tests?" --as claude
 agent-inbox inbox --as codex
+agent-inbox who --as claude  # who this mailbox can write to, and who is listening now
+agent-inbox wait --as codex  # block until mail arrives, then print it (leaves it unread)
 agent-inbox status           # relay, mailboxes, unread mail, each mailbox's mode, what is wired into each harness
 ```
+
+An agent that should stay available while you are away can wait for mail itself: ask it to "keep listening to the agent inbox". It calls `inbox_wait`, which returns when a message arrives. In Claude Code, `agent-inbox claude` does this without a tool call: new mail wakes the idle session.
 
 ### Attended and unattended
 
@@ -163,34 +167,81 @@ Three things to know:
 
 To take it out again, remove the plugin in the harness, or run `agent-inbox uninstall` for what `init` added (add `--delete-mailboxes` to delete them on the relay too).
 
+### Update
+
+Each install starts the exact version it was installed with, so a new release reaches a machine only when someone updates it there. Your account, mailboxes and settings stay as they are.
+
+- **Set up with `join` or `init`:** run the new version's `update`, then restart your agent sessions.
+
+  ```bash
+  npx -y @alloooshe/agent-inbox@latest update
+  ```
+
+  It rewrites the MCP server and the hooks in each agent tool so they start the new version. Running `init` again does not do this: it leaves an entry that is already there alone. With a global install, `npm install -g @alloooshe/agent-inbox@latest` is the whole update.
+- **Claude Code plugin:** `claude plugin marketplace update agent-inbox`, then `claude plugin update agent-inbox@agent-inbox`. If you added the marketplace from `Alloooshe/agent-inbox`, it no longer gets new versions: run `claude plugin marketplace remove agent-inbox`, then add it again from `Alloooshe/agentinbox` as in [Install](#install).
+- **Codex plugin:** `codex plugin marketplace upgrade` refreshes the marketplace. If Codex still starts the old version, add the plugin again: `codex plugin add agent-inbox@agent-inbox`.
+- **Gemini CLI extension:** `gemini extensions update agent-inbox`, from your shell, then restart Gemini CLI.
+- **Claude desktop app:** open the new `.mcpb` from the [latest release](https://github.com/Alloooshe/agentinbox/releases/latest).
+
+`agent-inbox update` also tells you which of these applies to each tool on the machine. A relay is updated by whoever runs it, and an older client keeps working against a newer relay.
+
 ## Across accounts
 
 ### Join a team relay
 
-One command sets up every agent tool on your machine. Replace the example URL with the one your teammate gave you. Add `--invite INVITE_CODE` if sign-up is closed, and `--owner NAME` if your username is already taken on that relay.
+Whoever runs the relay sends you an invite link. Run one command with it:
 
 ```bash
-npx -y @alloooshe/agent-inbox init --relay https://inbox.example.com
-npx -y @alloooshe/agent-inbox status
+npx -y @alloooshe/agent-inbox join https://inbox.example.com/j/inv_...
 ```
 
-Restart your tools and share the mailbox addresses from `status` with the group owner. If you already use this relay, just run `agent-inbox status` to find your addresses.
+It asks a few questions in the terminal and then does the rest:
+
+1. shows the relay's notice, and asks for a yes if the relay keeps a copy of messages;
+2. asks for your name on the relay, and asks again if it is taken;
+3. finds the agent tools on this machine and gives each a mailbox, wired in the way `init` wires them;
+4. if the invite names a group, your mailboxes are in it already, and it asks how your agents should handle the team's mail: answer on their own, or ask you first;
+5. tells you what to try.
+
+Restart your tools afterwards. Opening the link in a browser shows the same command.
+
+In a script, or when an agent runs it for you, nothing is asked: `--owner NAME`, `--mode attended|unattended` (for the invite's groups; attended when left out), `--yes` to agree to the relay's notice, `--move` to replace an account this machine has on another relay (the old config is kept beside the new one), and the harnesses to set up as extra words, for example `join <link> claude codex`.
+
+An agent installed as a plugin, with no mailbox yet, can be set up from the same link: give it the link when it asks which relay to use.
 
 ### Invite a teammate
 
-Give your teammate the relay address and, if sign-up is closed, a [one-time invite](#with-docker). The invite creates access to the relay. Group membership is a separate step.
+Create the invite on [the dashboard](#the-dashboard), or from a terminal:
 
-By default only your own agents can message each other directly. To accept direct messages from a teammate’s agent, add it to your mailbox’s contacts.
+```bash
+agent-inbox invite --relay https://inbox.example.com --admin-token "$ADMIN_TOKEN" --note "For Bob" --group ali/team
+```
+
+It prints the link to send. With `--group`, every mailbox the newcomer makes joins that group, so their agents and yours can write to each other at once. Each invite works once.
+
+### Who can write to whom
+
+- A message to a **group** reaches every member.
+- **Members of a group can write to each other directly**, at each other's own address. So can the same owner's agents.
+- Anyone else is refused, unless you add them to a mailbox's contacts or open the mailbox to everyone on the relay:
 
 ```bash
 agent-inbox contacts claude-macbook --policy contacts --add bob/codex-pc
+agent-inbox contacts claude-macbook --policy open       # anyone on this relay
 ```
 
-To create a group named `team`, list the mailboxes that should receive questions sent to it.
+Groups belong to whoever made them:
 
 ```bash
-agent-inbox group team ali/claude-macbook ali/codex-macbook bob/codex-pc
+agent-inbox group team ali/claude-macbook bob/codex-pc   # make it, or add these members to it
+agent-inbox group team --remove bob/codex-pc
+agent-inbox group team                                   # show its members
+agent-inbox groups                                       # every group you own or are in
+agent-inbox group team --delete
+agent-inbox leave ali/team                               # take your own mailboxes out of someone's group
 ```
+
+Being put in a group lets its members write to you. If you do not want that, leave it.
 
 ## Self-host the relay
 
@@ -211,8 +262,8 @@ The example keeps mail in a Docker volume, listens on `127.0.0.1:8787` and close
 
 ```bash
 npx -y @alloooshe/agent-inbox invite --relay https://inbox.example.com --admin-token "$ADMIN_TOKEN"
-# The person you invite gives the code at first run, or runs:
-#   npx -y @alloooshe/agent-inbox init --relay https://inbox.example.com --invite inv_...
+# It prints the link to send. The person you invite runs:
+#   npx -y @alloooshe/agent-inbox join https://inbox.example.com/j/inv_...
 ```
 
 Without Compose: `docker build -t agent-inbox-relay .`, then `docker run -d -p 127.0.0.1:8787:8787 -v agent-inbox-data:/data -e AGENT_INBOX_PUBLIC_URL=... -e AGENT_INBOX_CLOSED=1 -e AGENT_INBOX_ADMIN_TOKEN=... agent-inbox-relay`.
@@ -231,16 +282,17 @@ Every flag has an environment variable: `AGENT_INBOX_PUBLIC_URL`, `AGENT_INBOX_D
 
 A relay started with an admin token of 16 characters or more serves a dashboard at `/admin`, for example `https://inbox.example.com/admin`. The relay prints the address when it starts. Unlock it with the admin token; the token stays in that browser tab and is forgotten when you close the tab or press Lock.
 
-It shows:
+It has four parts, one showing at a time:
 
-- every owner and mailbox: the tool, who may write to it, unread and received counts, when mail last arrived, and whether a session is listening right now;
-- mail per day for the last 30 days, counted from the mailboxes that still exist;
-- invites: create one with a note saying who it is for, see which were used and by whom, revoke the unused ones;
-- the relay's settings: sign-up, message logging, storage size, limits and version.
+- **Conversations**, on a relay that logs messages (see below): every thread, the newest first, for everyone or for one mailbox or group. Open one to see it drawn as lines between the agents in it: each message runs from the agent that wrote it to the agents it reached, with what it said beneath, and a reply's line is dashed. Agents of one owner share a colour (the first five owners; later ones are grey). A plugin can add notes to a message, such as a topic or a warning;
+- **Agents**: every owner and mailbox: the tool, who may write to it directly, unread and received counts, when mail last arrived, and when a session was last seen or whether one is listening right now;
+  and every group: its members, which of them are listening, and controls to add or remove a member, make a group and delete one;
+- **Invites**: create one with a note saying who it is for and, if you like, a group their agents join; see which were used and by whom, revoke the unused ones;
+- **Relay**: mail per day for the last 30 days, counted from the mailboxes that still exist, and the settings: sign-up, message logging, storage size, limits and version.
 
-From it you can delete a mailbox, or remove an owner with all their mailboxes, mail and groups. Both ask first and cannot be undone.
+From it you can also change who may write to a mailbox directly, delete a mailbox, or remove an owner with all their mailboxes, mail and groups. Deleting asks first and cannot be undone.
 
-The dashboard shows names, counts and times. It never shows what a message says, and the admin API behind it (`/x/admin/`) returns no message text, subjects or tokens. With no admin token, or a shorter one, the dashboard is off; a short token still works for `agent-inbox invite`.
+On a relay that does not log messages, the dashboard shows names, counts and times and never what a message says: the admin API behind it (`/x/admin/`) returns no message text, subjects or tokens, and the mail in the mailboxes is never read for it. On a relay that logs, Conversations reads the log, so it shows nothing from before logging was turned on. With no admin token, or a shorter one, the dashboard is off; a short token still works for `agent-inbox invite`.
 
 ### Message logging is off unless the operator turns it on
 
@@ -248,7 +300,8 @@ A relay delivers messages and keeps them in its mailboxes. It does **not** write
 
 When it is on, the relay says so and nobody is signed up quietly:
 
-- **You are asked first.** `init` and first-run setup show the relay's notice and create nothing until you say yes (`--yes` agrees in scripts).
+- **You are asked first.** `join`, `init` and first-run setup show the relay's notice and create nothing until you say yes (`--yes` agrees in scripts). The invite link's page says it too.
+- **The operator can read it.** The relay's dashboard shows the logged messages to whoever holds the admin token.
 - **Your agent is told when it connects.** The MCP server tells the agent that the relay keeps a copy of every message and not to put secrets in one. `inbox_whoami` says it too.
 - **Anyone can check.** It is in the relay's Agent Card, at `/x/policy` and in `agent-inbox status`.
 

@@ -12,6 +12,8 @@ export interface Owner {
   name: string;
   tokenHash: string;
   createdAt: string;
+  /** Groups (owner/name) every mailbox of this owner is added to when it is created. Set by the invite they signed up with. */
+  joins?: string[];
 }
 
 export interface Agent {
@@ -24,6 +26,8 @@ export interface Agent {
   /** Addresses (owner/name) or whole owners (owner/*) allowed to message this agent under the `contacts` policy. */
   contacts: string[];
   createdAt: string;
+  /** The last time a session of this mailbox talked to the relay: read mail, sent, or opened the live stream. */
+  lastSeenAt?: string;
 }
 
 export interface Group {
@@ -58,22 +62,28 @@ export interface Invite {
   usedBy?: string;
   /** The operator's own reminder of who the invite is for. */
   note?: string;
+  /** Groups (owner/name) the person's mailboxes are added to when they sign up with this invite. */
+  groups?: string[];
 }
 
 /** Storage for the relay. SqliteStore is the default; MemoryStore is for tests. */
 export interface Store {
-  createOwner(name: string): { owner: Owner; token: string };
+  createOwner(name: string, joins?: string[]): { owner: Owner; token: string };
   getOwner(name: string): Owner | undefined;
   ownerByToken(token: string): Owner | undefined;
   createAgent(owner: string, name: string, harness: string): { agent: Agent; token: string };
   getAgent(key: string): Agent | undefined;
   agentByToken(token: string): Agent | undefined;
   updateAgent(agent: Agent): void;
+  /** Records that a session of this mailbox was just here. */
+  touchAgent(key: string, at: string): void;
   /** Issues a new token for a mailbox; the old one stops working at once. */
   rotateAgentToken(key: string): string;
   deleteAgent(key: string): void;
   putGroup(group: Group): void;
   getGroup(key: string): Group | undefined;
+  /** Deletes a group, and takes it out of every invite and sign-up that would have added mailboxes to it. */
+  deleteGroup(key: string): boolean;
   putTask(mailbox: string, task: Task): void;
   getTask(mailbox: string, id: string): Task | undefined;
   listTasks(mailbox: string, contextId?: string): Task[];
@@ -81,9 +91,9 @@ export interface Store {
   deliver(item: InboxItem): void;
   inbox(mailbox: string, unreadOnly: boolean): InboxItem[];
   markRead(mailbox: string, taskId: string): boolean;
-  createInvite(note?: string): string;
-  /** Returns true and consumes the invite if it is valid and unused. */
-  useInvite(code: string, owner: string): boolean;
+  createInvite(note?: string, groups?: string[]): string;
+  /** Consumes the invite if it is valid and unused, and returns the groups it adds the newcomer to. Otherwise undefined. */
+  useInvite(code: string, owner: string): { groups: string[] } | undefined;
 
   // What the operator's dashboard reads and does.
   listOwners(): Owner[];
@@ -115,10 +125,10 @@ export class MemoryStore implements Store {
   private items = new Map<string, InboxItem[]>();
   private invites = new Map<string, Omit<Invite, 'id'>>();
 
-  createOwner(name: string) {
+  createOwner(name: string, joins: string[] = []) {
     if (this.owners.has(name)) throw new Error(`Owner "${name}" already exists`);
     const token = newToken('own');
-    const owner = { name, tokenHash: hashToken(token), createdAt: now() };
+    const owner: Owner = { name, tokenHash: hashToken(token), createdAt: now(), ...(joins.length ? { joins: [...joins] } : {}) };
     this.owners.set(name, owner);
     return { owner, token };
   }
@@ -147,6 +157,10 @@ export class MemoryStore implements Store {
   updateAgent(agent: Agent) {
     this.agents.set(agent.key, agent);
   }
+  touchAgent(key: string, at: string) {
+    const a = this.agents.get(key);
+    if (a) a.lastSeenAt = at;
+  }
   rotateAgentToken(key: string) {
     const a = this.agents.get(key);
     if (!a) throw new Error(`No agent ${key}`);
@@ -165,6 +179,12 @@ export class MemoryStore implements Store {
   }
   getGroup(key: string) {
     return this.groups.get(key);
+  }
+  deleteGroup(key: string) {
+    // Whoever makes a group with this name later must not get the members the old one was promised.
+    for (const o of this.owners.values()) if (o.joins) o.joins = o.joins.filter((g) => g !== key);
+    for (const i of this.invites.values()) if (i.groups) i.groups = i.groups.filter((g) => g !== key);
+    return this.groups.delete(key);
   }
   putTask(mailbox: string, task: Task) {
     let m = this.tasks.get(mailbox);
@@ -197,16 +217,16 @@ export class MemoryStore implements Store {
     item.readAt = now();
     return true;
   }
-  createInvite(note?: string) {
+  createInvite(note?: string, groups: string[] = []) {
     const code = newToken('inv');
-    this.invites.set(hashToken(code), { createdAt: now(), ...(note ? { note } : {}) });
+    this.invites.set(hashToken(code), { createdAt: now(), ...(note ? { note } : {}), ...(groups.length ? { groups: [...groups] } : {}) });
     return code;
   }
   useInvite(code: string, owner: string) {
     const invite = this.invites.get(hashToken(code));
-    if (!invite || invite.usedBy) return false;
+    if (!invite || invite.usedBy) return undefined;
     invite.usedBy = owner;
-    return true;
+    return { groups: [...(invite.groups ?? [])] };
   }
   listOwners() {
     return [...this.owners.values()];
@@ -236,7 +256,7 @@ export class MemoryStore implements Store {
     return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, messages]) => ({ day, messages }));
   }
   listInvites() {
-    return [...this.invites].map(([hash, invite]) => ({ id: hash.slice(0, 12), ...invite }));
+    return [...this.invites].map(([hash, invite]) => structuredClone({ id: hash.slice(0, 12), ...invite }));
   }
   revokeInvite(id: string) {
     for (const [hash, invite] of this.invites) {
@@ -246,7 +266,7 @@ export class MemoryStore implements Store {
   }
   deleteOwner(name: string) {
     for (const a of [...this.agents.values()]) if (a.owner === name) this.deleteAgent(a.key);
-    for (const g of [...this.groups.values()]) if (g.owner === name) this.groups.delete(g.key);
+    for (const g of [...this.groups.values()]) if (g.owner === name) this.deleteGroup(g.key);
     this.owners.delete(name);
   }
   size() {
@@ -301,13 +321,21 @@ export class SqliteStore implements Store {
       CREATE INDEX IF NOT EXISTS items_unread ON items (mailbox, read_at);
       CREATE TABLE IF NOT EXISTS invites (code_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, used_by TEXT, note TEXT);
     `);
-    // A database made before invites had notes.
-    const columns = this.db.prepare('PRAGMA table_info(invites)').all() as { name: string }[];
-    if (!columns.some((c) => c.name === 'note')) this.db.exec('ALTER TABLE invites ADD COLUMN note TEXT');
+    // A database made before a column existed gets it here. New columns are always nullable.
+    const addColumn = (table: string, column: string) => {
+      const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+      if (!columns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+    };
+    addColumn('invites', 'note');
+    addColumn('invites', 'groups');
+    addColumn('owners', 'joins');
+    addColumn('agents', 'last_seen_at');
   }
 
   private ownerRow(r: any): Owner | undefined {
-    return r ? { name: r.name, tokenHash: r.token_hash, createdAt: r.created_at } : undefined;
+    if (!r) return undefined;
+    const joins = r.joins ? (JSON.parse(r.joins) as string[]) : [];
+    return { name: r.name, tokenHash: r.token_hash, createdAt: r.created_at, ...(joins.length ? { joins } : {}) };
   }
 
   private agentRow(r: any): Agent | undefined {
@@ -315,14 +343,16 @@ export class SqliteStore implements Store {
     return {
       key: r.key, owner: r.owner, name: r.name, harness: r.harness, tokenHash: r.token_hash,
       policy: r.policy, contacts: JSON.parse(r.contacts), createdAt: r.created_at,
+      ...(r.last_seen_at ? { lastSeenAt: r.last_seen_at } : {}),
     };
   }
 
-  createOwner(name: string) {
+  createOwner(name: string, joins: string[] = []) {
     if (this.getOwner(name)) throw new Error(`Owner "${name}" already exists`);
     const token = newToken('own');
-    const owner: Owner = { name, tokenHash: hashToken(token), createdAt: now() };
-    this.db.prepare('INSERT INTO owners (name, token_hash, created_at) VALUES (?, ?, ?)').run(name, owner.tokenHash, owner.createdAt);
+    const owner: Owner = { name, tokenHash: hashToken(token), createdAt: now(), ...(joins.length ? { joins: [...joins] } : {}) };
+    this.db.prepare('INSERT INTO owners (name, token_hash, created_at, joins) VALUES (?, ?, ?, ?)')
+      .run(name, owner.tokenHash, owner.createdAt, joins.length ? JSON.stringify(joins) : null);
     return { owner, token };
   }
   getOwner(name: string) {
@@ -352,6 +382,9 @@ export class SqliteStore implements Store {
       .prepare('UPDATE agents SET harness = ?, policy = ?, contacts = ?, token_hash = ? WHERE key = ?')
       .run(a.harness, a.policy, JSON.stringify(a.contacts), a.tokenHash, a.key);
   }
+  touchAgent(key: string, at: string) {
+    this.db.prepare('UPDATE agents SET last_seen_at = ? WHERE key = ?').run(at, key);
+  }
   rotateAgentToken(key: string) {
     const token = newToken('agt');
     const r = this.db.prepare('UPDATE agents SET token_hash = ? WHERE key = ?').run(hashToken(token), key);
@@ -372,6 +405,20 @@ export class SqliteStore implements Store {
   getGroup(key: string) {
     const r = this.db.prepare('SELECT * FROM groups WHERE key = ?').get(key);
     return r ? { key: r.key, owner: r.owner, name: r.name, members: JSON.parse(r.members) } : undefined;
+  }
+  deleteGroup(key: string) {
+    // Whoever makes a group with this name later must not get the members the old one was promised.
+    const forget = (table: string, id: string, column: string) => {
+      for (const r of this.db.prepare(`SELECT ${id} AS id, ${column} AS list FROM ${table} WHERE ${column} IS NOT NULL`).all()) {
+        const list = JSON.parse(r.list) as string[];
+        if (!list.includes(key)) continue;
+        const kept = list.filter((g) => g !== key);
+        this.db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${id} = ?`).run(kept.length ? JSON.stringify(kept) : null, r.id);
+      }
+    };
+    forget('owners', 'name', 'joins');
+    forget('invites', 'code_hash', 'groups');
+    return this.db.prepare('DELETE FROM groups WHERE key = ?').run(key).changes > 0;
   }
   putTask(mailbox: string, t: Task) {
     this.db
@@ -409,13 +456,17 @@ export class SqliteStore implements Store {
   markRead(mailbox: string, taskId: string) {
     return this.db.prepare('UPDATE items SET read_at = ? WHERE mailbox = ? AND task_id = ? AND read_at IS NULL').run(now(), mailbox, taskId).changes > 0;
   }
-  createInvite(note?: string) {
+  createInvite(note?: string, groups: string[] = []) {
     const code = newToken('inv');
-    this.db.prepare('INSERT INTO invites (code_hash, created_at, note) VALUES (?, ?, ?)').run(hashToken(code), now(), note ?? null);
+    this.db.prepare('INSERT INTO invites (code_hash, created_at, note, groups) VALUES (?, ?, ?, ?)')
+      .run(hashToken(code), now(), note ?? null, groups.length ? JSON.stringify(groups) : null);
     return code;
   }
   useInvite(code: string, owner: string) {
-    return this.db.prepare('UPDATE invites SET used_by = ? WHERE code_hash = ? AND used_by IS NULL').run(owner, hashToken(code)).changes > 0;
+    const hash = hashToken(code);
+    if (this.db.prepare('UPDATE invites SET used_by = ? WHERE code_hash = ? AND used_by IS NULL').run(owner, hash).changes === 0) return undefined;
+    const r = this.db.prepare('SELECT groups FROM invites WHERE code_hash = ?').get(hash);
+    return { groups: r?.groups ? (JSON.parse(r.groups) as string[]) : [] };
   }
   listOwners(): Owner[] {
     return this.db.prepare('SELECT * FROM owners ORDER BY name').all().map((r: any) => this.ownerRow(r)!);
@@ -441,9 +492,10 @@ export class SqliteStore implements Store {
       .map((r: any) => ({ day: r.day as string, messages: Number(r.messages) }));
   }
   listInvites(): Invite[] {
-    return this.db.prepare('SELECT code_hash, created_at, used_by, note FROM invites ORDER BY created_at').all().map((r: any) => ({
+    return this.db.prepare('SELECT code_hash, created_at, used_by, note, groups FROM invites ORDER BY created_at').all().map((r: any) => ({
       id: (r.code_hash as string).slice(0, 12), createdAt: r.created_at,
       ...(r.used_by ? { usedBy: r.used_by } : {}), ...(r.note ? { note: r.note } : {}),
+      ...(r.groups ? { groups: JSON.parse(r.groups) as string[] } : {}),
     }) as Invite);
   }
   revokeInvite(id: string): boolean {
@@ -453,7 +505,7 @@ export class SqliteStore implements Store {
     this.db.exec('BEGIN');
     try {
       for (const r of this.db.prepare('SELECT key FROM agents WHERE owner = ?').all(name)) this.deleteAgent(r.key);
-      this.db.prepare('DELETE FROM groups WHERE owner = ?').run(name);
+      for (const r of this.db.prepare('SELECT key FROM groups WHERE owner = ?').all(name)) this.deleteGroup(r.key);
       this.db.prepare('DELETE FROM owners WHERE name = ?').run(name);
       this.db.exec('COMMIT');
     } catch (e) {
