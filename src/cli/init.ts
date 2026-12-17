@@ -214,20 +214,69 @@ export const HARNESS_LABEL: Record<Harness, string> = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', 'claude-desktop': 'Claude desktop app',
 };
 
+/** The repo the plugins are read from. It was Alloooshe/agent-inbox until December 2026; that one is archived and gets no new version. */
+const PLUGIN_REPO = 'Alloooshe/agentinbox';
+const UPDATE_GUIDE = `https://github.com/${PLUGIN_REPO}/blob/main/docs/GUIDE.md#update`;
+
 /** How a harness updates a plugin it installed itself. The plugin is the harness's to change, so `update` says this and leaves it. */
 const PLUGIN_UPDATE: Record<Harness, string> = {
   claude: `claude plugin marketplace update agent-inbox && claude plugin update ${CLAUDE_PLUGIN}`,
   codex: 'codex plugin marketplace upgrade',
   gemini: 'gemini extensions update agent-inbox',
-  antigravity: 'agy plugin install https://github.com/Alloooshe/agentinbox/tree/main/plugins/antigravity',
-  'claude-desktop': 'open the new agent-inbox .mcpb from https://github.com/Alloooshe/agentinbox/releases/latest',
+  antigravity: `agy plugin install https://github.com/${PLUGIN_REPO}/tree/main/plugins/antigravity`,
+  'claude-desktop': `open the new agent-inbox .mcpb from https://github.com/${PLUGIN_REPO}/releases/latest`,
 };
+
+/** The GitHub repo Claude Code reads the agent-inbox marketplace from, when it has one. */
+function claudeMarketplaceRepo(): string | undefined {
+  const file = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'plugins', 'known_marketplaces.json');
+  const repo = readJson(file)['agent-inbox']?.source?.repo;
+  return typeof repo === 'string' ? repo : undefined;
+}
+
+/** What to tell someone whose harness has the plugin. */
+function pluginHint(h: Harness): string {
+  const from = h === 'claude' ? claudeMarketplaceRepo() : undefined;
+  if (from && from.toLowerCase() !== PLUGIN_REPO.toLowerCase()) {
+    // A marketplace added from the old repo never sees a new version: it has to be added again from the new one.
+    return `claude plugin marketplace remove agent-inbox && claude plugin marketplace add ${PLUGIN_REPO} && claude plugin install ${CLAUDE_PLUGIN}` +
+      ` (its marketplace still reads ${from}, which no longer gets new versions)`;
+  }
+  return PLUGIN_UPDATE[h];
+}
+
+/**
+ * The command a harness's config starts our MCP server with, as one line: what `update` reads back to see that it took.
+ * Nothing when the harness has no server of ours in its config.
+ */
+export function startCommand(h: Harness): string | undefined {
+  const fromJson = (path: string) => {
+    const s = readJson(path).mcpServers?.['agent-inbox'];
+    return s && typeof s.command === 'string' ? [s.command, ...(Array.isArray(s.args) ? s.args : [])].join(' ') : undefined;
+  };
+  if (h === 'claude') return fromJson(join(homedir(), '.claude.json'));
+  if (h === 'gemini') return fromJson(join(homedir(), '.gemini', 'settings.json'));
+  if (h === 'antigravity') return fromJson(join(antigravityDir(), 'mcp_config.json'));
+  if (h === 'claude-desktop') return fromJson(desktopConfigPath());
+  const toml = join(homedir(), '.codex', 'config.toml');
+  const block = existsSync(toml) ? readFileSync(toml, 'utf8').match(/\[mcp_servers\.agent-inbox\]([\s\S]*?)(?=\n\[|$)/)?.[1] : undefined;
+  const command = block?.match(/^command\s*=\s*"(.*)"\s*$/m)?.[1];
+  const args = block?.match(/^args\s*=\s*(\[.*\])\s*$/m)?.[1];
+  if (!command) return undefined;
+  try {
+    return [command, ...(args ? (JSON.parse(args) as string[]) : [])].join(' ');
+  } catch {
+    return command;
+  }
+}
 
 export interface UpdateResult {
   /** Harnesses whose MCP server and hooks now start this version. */
   updated: Harness[];
   /** Harnesses with a mailbox and nothing that `init` wrote: a plugin or extension, updated in the harness itself. */
   plugins: Harness[];
+  /** Harnesses that still start something else after the rewrite, for example because their own CLI refused the change. */
+  failed: Harness[];
 }
 
 /**
@@ -245,23 +294,41 @@ export function runUpdate(opts: { harnesses?: string[]; dryRun?: boolean; bin?: 
   const targets = (opts.harnesses?.length ? opts.harnesses : HARNESSES.filter((h) => cfg?.agents[h] || wired(h))) as Harness[];
   for (const h of targets) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
 
-  const result: UpdateResult = { updated: [], plugins: [] };
+  const result: UpdateResult = { updated: [], plugins: [], failed: [] };
   for (const h of targets) {
     const name = HARNESS_LABEL[h];
     if (!wired(h)) {
       result.plugins.push(h);
-      console.log(`· ${name}: nothing here was added by init or join. If it has the plugin or extension, update it there: ${PLUGIN_UPDATE[h]}`);
+      console.log(`· ${name}: nothing here was added by init or join. If it has the plugin or extension, update it there: ${pluginHint(h)}`);
+      if (h !== 'claude') console.log(`  How each tool updates a plugin: ${UPDATE_GUIDE}`);
       continue;
     }
-    if (dry) console.log(`[dry run] ${name}: take out agent-inbox's MCP server and hooks and add them again, started with: ${launch.join(' ')}`);
-    else {
-      unconfigure(h, false);
-      configure(h, launch, false);
+    if (dry) {
+      console.log(`[dry run] ${name}: take out agent-inbox's MCP server and hooks and add them again, started with: ${launch.join(' ')}`);
+      result.updated.push(h);
+      continue;
     }
-    result.updated.push(h);
+    unconfigure(h, false);
+    configure(h, launch, false);
     // With the plugin as well, `configure` adds nothing back: the plugin is then the one copy, and it has its own update.
-    if (pluginInstalled(h)) console.log(`✓ ${name}: removed what init added, since the plugin is installed too. Update the plugin: ${PLUGIN_UPDATE[h]}`);
-    else console.log(`${dry ? '[dry run] ' : '✓ '}${name} starts ${launch.join(' ')}`);
+    if (pluginInstalled(h)) {
+      result.updated.push(h);
+      console.log(`✓ ${name}: removed what init added, since the plugin is installed too. Update the plugin: ${pluginHint(h)}`);
+      continue;
+    }
+    // Read it back. Claude Code is changed through its own CLI, and a refusal there would otherwise pass for an update.
+    const want = [...launch, 'mcp', '--agent', h].join(' ');
+    const now = startCommand(h);
+    if (now === want) {
+      result.updated.push(h);
+      console.log(`✓ ${name} starts ${launch.join(' ')}`);
+    } else {
+      result.failed.push(h);
+      console.warn(`! ${name} was not updated: it ${now ? `still starts "${now}"` : 'has no agent-inbox server now'}.`);
+      console.warn(h === 'claude'
+        ? `  Do it by hand: claude mcp remove --scope user agent-inbox; claude mcp add --scope user agent-inbox -- ${want}`
+        : `  Run \`agent-inbox uninstall ${h}\` and then \`agent-inbox init ${h}\`: your mailbox is kept.`);
+    }
   }
   if (!targets.length) console.log('Nothing to update: no agent tool on this machine has agent-inbox. Start with: agent-inbox join <invite link>');
   else if (result.updated.length && !dry) console.log('Restart your agent sessions so they start it. Your mailboxes and settings are as they were.');

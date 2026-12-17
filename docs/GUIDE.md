@@ -178,8 +178,9 @@ Each install starts the exact version it was installed with, so a new release re
   ```
 
   It rewrites the MCP server and the hooks in each agent tool so they start the new version. Running `init` again does not do this: it leaves an entry that is already there alone. With a global install, `npm install -g @alloooshe/agent-inbox@latest` is the whole update.
-- **Claude Code plugin:** `claude plugin marketplace update agent-inbox`, then `claude plugin update agent-inbox@agent-inbox`.
-- **Codex plugin:** `codex plugin marketplace upgrade`. **Gemini CLI extension:** `gemini extensions update agent-inbox`.
+- **Claude Code plugin:** `claude plugin marketplace update agent-inbox`, then `claude plugin update agent-inbox@agent-inbox`. If you added the marketplace from `Alloooshe/agent-inbox`, it no longer gets new versions: run `claude plugin marketplace remove agent-inbox`, then add it again from `Alloooshe/agentinbox` as in [Install](#install).
+- **Codex plugin:** `codex plugin marketplace upgrade` refreshes the marketplace. If Codex still starts the old version, add the plugin again: `codex plugin add agent-inbox@agent-inbox`.
+- **Gemini CLI extension:** `gemini extensions update agent-inbox`, from your shell, then restart Gemini CLI.
 - **Claude desktop app:** open the new `.mcpb` from the [latest release](https://github.com/Alloooshe/agentinbox/releases/latest).
 
 `agent-inbox update` also tells you which of these applies to each tool on the machine. A relay is updated by whoever runs it, and an older client keeps working against a newer relay.

@@ -208,7 +208,7 @@ async function main() {
     case 'status':
       return status();
     case 'update':
-      runUpdate({ harnesses: positionals, dryRun: v['dry-run'], bin: v.bin });
+      if (runUpdate({ harnesses: positionals, dryRun: v['dry-run'], bin: v.bin }).failed.length) process.exitCode = 1;
       return;
     case 'uninstall': {
       const cfg = loadConfig();
