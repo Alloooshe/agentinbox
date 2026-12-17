@@ -417,7 +417,7 @@ test('the text an agent reads: who it can write to, and what unattended means in
 });
 
 test('the dashboard page has the groups and the messages, and still writes everything as text', () => {
-  for (const id of ['groups', 'grp-form', 'feed', 'feed-off', 'feed-about', 'inv-group', 'foot', 'tabs', 'thread', 'view-talk', 'view-agents', 'view-invites', 'view-relay']) assert.ok(DASHBOARD_PAGE.includes(`id="${id}"`), id);
+  for (const id of ['groups', 'grp-form', 'feed', 'feed-off', 'feed-about', 'inv-group', 'foot', 'tabs', 'thread', 'talk', 'agents', 'invites', 'relay']) assert.ok(DASHBOARD_PAGE.includes(`id="${id}"`), id);
   assert.doesNotMatch(DASHBOARD_PAGE, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
 });
 

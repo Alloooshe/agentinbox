@@ -19,13 +19,13 @@ const CSS = String.raw`
    accent (biro blue) for the main action, the focus ring and the postmark. Colour elsewhere is data: a hue for
    each owner in the conversations, green for a listening session, red for what destroys or is flagged. */
 :root {
-  --bg: #ffffff; --surface: #f4f4f4; --ink: #111111; --muted: #6b6b6b;
+  --bg: #ffffff; --surface: #f4f4f4; --ink: #111111; --muted: #585858;
   --action: #1a4be0; --action-ink: #ffffff; --live: #0f7a3d; --danger: #b3261e;
   --line: color-mix(in oklab, var(--ink) 12%, transparent);
   --line-strong: color-mix(in oklab, var(--ink) 24%, transparent);
   --veil: rgba(17, 17, 17, .45);
-  --font: "Epilogue", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
   --nav: 64px; --gut: 32px;
   --ease: cubic-bezier(.2, .8, .2, 1); --m-in: 140ms; --m-out: 200ms; --m-press: 90ms; --m-slide: 240ms;
@@ -34,7 +34,7 @@ const CSS = String.raw`
 .o0 { --hue: #1b64be; } .o1 { --hue: #c2500e; } .o2 { --hue: #008a7c; } .o3 { --hue: #9a6a00; } .o4 { --hue: #c2327e; } .ox { --hue: var(--muted); }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111111; --surface: #1e1e1e; --ink: #f2f2f2; --muted: #9a9a9a;
+    --bg: #111111; --surface: #1e1e1e; --ink: #f2f2f2; --muted: #a6a6a6;
     --action: #8fa8ff; --action-ink: #111111; --live: #4cc38a; --danger: #ff8f80; --veil: rgba(0, 0, 0, .6);
   }
   .o0 { --hue: #338ced; } .o1 { --hue: #e76624; } .o2 { --hue: #00a888; } .o3 { --hue: #d28e05; } .o4 { --hue: #e24d8b; }
@@ -127,10 +127,9 @@ label .quiet { font-weight: 400; }
 .stamp { width: 88px; height: 88px; flex: none; }
 .stamp circle { fill: none; stroke: var(--action); stroke-width: 2.5; }
 .stamp circle.thin { stroke-width: 1.2; }
-.stamp text { fill: var(--action); font-family: var(--font); font-weight: 600; }
-.stamp .arc { font-size: 10.5px; letter-spacing: 2.2px; }
-.stamp .time { font-size: 22px; letter-spacing: -.02em; }
-.stamp .date { font-size: 8.5px; letter-spacing: .6px; }
+.stamp text { fill: var(--action); font-family: var(--font); font-weight: 500; }
+.stamp .time { font-size: 30px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.stamp .date { font-size: 18px; }
 .stamp.stale circle { stroke: var(--muted); stroke-dasharray: 3 3; }
 .stamp.stale text { fill: var(--muted); }
 .stamp.hit { animation: hit .28s var(--ease); }
@@ -311,6 +310,8 @@ dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .wrap { padding-bottom: 48px; }
   .top { gap: 16px; margin-bottom: 24px; }
   .stamp { width: 64px; height: 64px; }
+  .stamp .date { display: none; }
+  .stamp .time { transform: translateY(10px); }
   .tabs a { padding: 0 8px; }
   .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bar { gap: 8px 12px; }
@@ -344,7 +345,7 @@ const JS = String.raw`
   var plot = null, active = -1;
   // boxes: every mailbox by owner/name. feed: the logged messages, for one mailbox or group when about is set.
   var boxes = {}, feed = null, about = '', feedLimit = 200, opened = {}, chosen = '';
-  var VIEWS = ['talk', 'agents', 'invites', 'relay'];
+  var VIEWS = ['talk', 'agents', 'invites', 'relay'], showing = '';
   var $ = function (id) { return document.getElementById(id); };
 
   // ---- building the page: text only, never markup
@@ -368,6 +369,7 @@ const JS = String.raw`
   // ---- words and numbers
   var dayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   var clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+  var stampDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
   var full = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   var utcShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   var utcLong = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -513,7 +515,7 @@ const JS = String.raw`
     $('summary').textContent = line;
 
     $('stamp-time').textContent = clock.format(lastOk);
-    $('stamp-date').textContent = dayFmt.format(lastOk).toUpperCase();
+    $('stamp-date').textContent = stampDay.format(lastOk);
     $('stamp-title').textContent = 'Last read from the relay at ' + clock.format(lastOk);
     var mark = $('stamp');
     mark.classList.remove('stale');
@@ -749,7 +751,9 @@ const JS = String.raw`
   function showView() {
     var want = location.hash.replace('#', '');
     if (VIEWS.indexOf(want) < 0) want = state && !state.relay.logsMessages ? 'agents' : 'talk';
-    VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== want; });
+    VIEWS.forEach(function (v) { $(v).hidden = v !== want; });
+    if (showing && showing !== want) window.scrollTo(0, 0);
+    showing = want;
     Array.prototype.forEach.call($('tabs').querySelectorAll('a[data-view]'), function (a) {
       if (a.getAttribute('data-view') === want) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -829,7 +833,8 @@ const JS = String.raw`
     pick.addEventListener('click', function () {
       chosen = t.key;
       drawFeed();
-      $('thread').scrollIntoView({ block: 'nearest' });
+      // Side by side, the conversation is already in view. Stacked, it is below the list: go to it.
+      if (window.matchMedia('(max-width: 880px)').matches) $('thread').scrollIntoView({ block: 'start' });
     });
     return h('li', null, pick);
   }
@@ -918,14 +923,14 @@ const JS = String.raw`
     $('feed-tools').hidden = !on;
     $('feed-more').hidden = true;
     $('feed-none').textContent = '';
-    $('talk').hidden = true;
+    $('talk-pane').hidden = true;
     if (!on || !feed) return;
     if (!feed.messages.length && !about) {
       $('feed-none').textContent = 'Nothing has been logged yet. Conversations appear here as agents write to each other.';
       return;
     }
     // The list it filters holds the filter, so that stays on the page when it matches nothing.
-    $('talk').hidden = false;
+    $('talk-pane').hidden = false;
     if (!feed.messages.length) {
       $('thread').appendChild(h('p', { class: 'empty', text: 'Nothing logged to or from ' + about + ' yet. Pick Everyone to see the rest.' }));
       return;
@@ -1199,16 +1204,10 @@ const HTML = `<!doctype html>
   <div class="top">
     <svg id="stamp" class="stamp" viewBox="0 0 120 120" role="img" aria-labelledby="stamp-title">
       <title id="stamp-title">Last read from the relay</title>
-      <defs>
-        <path id="arc-top" d="M 19 60 A 41 41 0 0 1 101 60"/>
-        <path id="arc-foot" d="M 11 60 A 49 49 0 0 0 109 60"/>
-      </defs>
       <circle cx="60" cy="60" r="57"/>
-      <circle class="thin" cx="60" cy="60" r="35"/>
-      <text class="arc"><textPath href="#arc-top" startOffset="50%" text-anchor="middle">AGENT INBOX</textPath></text>
-      <text class="arc"><textPath href="#arc-foot" startOffset="50%" text-anchor="middle">RELAY</textPath></text>
-      <text id="stamp-time" class="time" x="60" y="63" text-anchor="middle"></text>
-      <text id="stamp-date" class="date" x="60" y="77" text-anchor="middle"></text>
+      <circle class="thin" cx="60" cy="60" r="50"/>
+      <text id="stamp-time" class="time" x="60" y="60" text-anchor="middle"></text>
+      <text id="stamp-date" class="date" x="60" y="83" text-anchor="middle"></text>
     </svg>
     <div class="ident">
       <h1><span id="host"></span> <span id="live-line" class="quiet"></span></h1>
@@ -1219,12 +1218,12 @@ const HTML = `<!doctype html>
   <p id="said" class="said" role="status" aria-live="polite"></p>
 
   <main>
-    <div id="view-talk" class="view">
+    <div id="talk" class="view">
     <section aria-labelledby="h-feed">
       <h2 id="h-feed" class="sr">Conversations</h2>
       <p id="feed-off" class="lede">Message logging is off, so this relay keeps no record of what agents send and there is nothing to show here. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn it on. From then on, people are told before they sign up and every agent is told when it connects.</p>
       <p id="feed-none" class="empty"></p>
-      <div id="talk" class="talk" hidden>
+      <div id="talk-pane" class="talk" hidden>
         <div class="threads-col">
           <label id="feed-tools" class="about" hidden>Show mail to or from <select id="feed-about"></select></label>
           <ol id="feed" class="threads" aria-label="Conversations, the newest first"></ol>
@@ -1234,7 +1233,7 @@ const HTML = `<!doctype html>
       </div>
     </section>
     </div>
-    <div id="view-agents" class="view" hidden>
+    <div id="agents" class="view" hidden>
     <section aria-labelledby="h-boxes">
       <div class="head">
         <h2 id="h-boxes">Mailboxes</h2>
@@ -1267,7 +1266,7 @@ const HTML = `<!doctype html>
       </form>
     </section>
     </div>
-    <div id="view-invites" class="view narrow" hidden>
+    <div id="invites" class="view narrow" hidden>
     <section aria-labelledby="h-inv">
       <h2 id="h-inv">Invite someone</h2>
       <p id="inv-why" class="quiet"></p>
@@ -1287,7 +1286,7 @@ const HTML = `<!doctype html>
       <p id="inv-none" class="empty"></p>
     </section>
     </div>
-    <div id="view-relay" class="view" hidden>
+    <div id="relay" class="view" hidden>
     <section aria-labelledby="h-chart">
       <h2 id="h-chart">Mail per day</h2>
       <p class="quiet">Messages delivered over the last 30 days to mailboxes that still exist. Days are counted in UTC.</p>
