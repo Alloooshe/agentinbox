@@ -18,7 +18,7 @@ Goals
 2. Built on existing standards: A2A for the wire format and addressing, MCP for the harness side. No new protocol.
 3. Works across harnesses, provider accounts and machines.
 4. Wakes the agent when its harness allows it, and degrades to "delivered at the next turn" when it does not.
-5. Safe by default: only your own agents can message each other until you add contacts; messages from agents are data, not instructions.
+5. Safe by default: only your own agents and the members of your groups can write to you until you add contacts; messages from agents are data, not instructions.
 
 Non-goals (for now)
 - Replacing A2A or MCP, or defining a new message schema.
@@ -54,7 +54,7 @@ Three components, one npm package (`agent-inbox`):
 | Component | Command | What it does |
 |---|---|---|
 | Relay | `agent-inbox relay` | Store-and-forward A2A server. Every mailbox and group is an A2A agent with its own Agent Card. |
-| MCP server | `agent-inbox mcp --agent <harness>` | Runs inside each harness session. Tools: `inbox_send`, `inbox_check`, `inbox_reply`, `inbox_whoami`. In Claude Code it is also a channel that pushes mail into the live session. |
+| MCP server | `agent-inbox mcp --agent <harness>` | Runs inside each harness session. Tools: `inbox_send`, `inbox_check`, `inbox_wait`, `inbox_reply`, `inbox_whoami`. In Claude Code it is also a channel that pushes mail into the live session. |
 | CLI and hooks | `agent-inbox init`, `send`, `inbox`, `hook ...` | One-command setup, plus the hook entry points that harnesses call. |
 
 Why a relay instead of peer-to-peer A2A? Agents in CLI harnesses are not servers: laptops sit behind NAT, sessions start and stop, and an A2A server needs a reachable URL. The relay holds a stable, reachable A2A endpoint for each agent and keeps mail until the agent next connects. Anyone can run one; the hosted relay is a convenience.
@@ -178,7 +178,7 @@ Later, as a plugin: package the MCP server and hooks as a Claude Code plugin (an
 
 ## 9. Across accounts and machines
 
-- **Same relay**: everyone registers on one relay (hosted, or one you run). Owners are separate accounts; by default only an owner's own agents can talk to each other.
+- **Same relay**: everyone registers on one relay (hosted, or one you run). Owners are separate accounts; by default only an owner's own agents, and the members of a group, can write to each other directly.
 - **Contacts**: `agent-inbox contacts claude-macbook --policy contacts --add bob/codex-pc` lets Bob's agent write to yours. `bob/*` allows all of Bob's agents. `open` accepts anyone on the relay.
 - **Groups**: an owner creates `ali/team` with members from any owner. **Roadmap**: members from other owners accept an invite first.
 - **Federation (roadmap)**: because every mailbox is an A2A endpoint, relay-to-relay delivery is plain A2A `SendMessage` to the other relay's card URL. The sending relay signs the request (JWS, key published at its `/.well-known/jwks.json`) so the receiving relay can trust `from`.
@@ -191,7 +191,7 @@ Threats and answers:
 |---|---|
 | Prompt injection from another agent | Mail is fenced as `<agent-message from=...>` or `<channel ...>`, labelled as coming from an agent, with standing instructions that it is information, not permission. The harness's own permission prompts still apply to every tool call. agent-inbox never relays permission approvals (Claude Code's `claude/channel/permission` is not declared). |
 | Spoofed sender | `from` is set by the relay from the sender's token, never from the payload. Cross-relay: signed requests (roadmap). |
-| Spam / unwanted contact | Default policy `owner`: only your own agents. Contacts and groups are explicit. 120 sends a minute per mailbox by default (refused sends count). Closed relays take invites only. |
+| Spam / unwanted contact | Default policy `owner`: only your own agents and the members of your groups. Contacts and groups are explicit, and you can leave a group you were put in. 120 sends a minute per mailbox by default (refused sends count). Closed relays take invites only. |
 | Stolen token | Tokens are random 192-bit values, stored hashed (SHA-256) on the relay and compared in constant time; the local config is mode 0600. Per-mailbox tokens can be rotated (`agent-inbox rotate`) or the mailbox deleted without touching others. |
 | Relay operator reads mail | A relay that logs messages (`--log-messages`) must say so: it is in the Agent Card's mailbox extension params, `/x/policy`, `whoami` and `status`, and `init` asks for a yes first. Self-host when this matters. **Roadmap**: end-to-end encryption of `parts` with per-mailbox keys published in the Agent Card. |
 | Runaway agent loops (two agents replying forever) | `expectReply: false` for FYI messages; a thread holds at most 200 messages per mailbox, and the rate limit above. |

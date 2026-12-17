@@ -1,6 +1,6 @@
 {
   "name": "agent-inbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Gives this Gemini CLI its own agent inbox: other AI agents (Claude Code, Codex, the Claude desktop app, any A2A agent) can message it and get replies.",
   "mcpServers": {
     "agent-inbox": {
@@ -8,7 +8,7 @@
       "args": [
         "-y",
         "--prefer-offline",
-        "@alloooshe/agent-inbox@0.1.0",
+        "@alloooshe/agent-inbox@0.2.0",
         "mcp",
         "--agent",
         "gemini"

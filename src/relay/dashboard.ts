@@ -5,6 +5,8 @@
  *
  * The page is one file with nothing in it but layout and code: no data and no secret. It asks for the
  * admin token, keeps it in the tab's sessionStorage, and reads everything from /x/admin/ with it.
+ * It shows who is on the relay, who is in which group and who is listening, and lets the operator change
+ * that. On a relay that logs messages, and only there, it also shows what the agents send each other.
  * It loads nothing from other sites, and the Content-Security-Policy allows only this exact style
  * and script. Every name it shows comes from the relay's users, so it writes them with textContent.
  *
@@ -32,6 +34,7 @@ body { margin: 0; }
 h1, h2 { font-family: var(--sign); font-weight: 700; line-height: 1.15; margin: 0; }
 h1 { font-size: clamp(24px, 4.2vw, 36px); overflow-wrap: anywhere; }
 h2 { font-size: 21px; }
+h3 { font: 700 17px/1.2 var(--sign); margin: 0; overflow-wrap: anywhere; }
 p { margin: 0; max-width: 68ch; }
 a { color: inherit; text-underline-offset: 3px; }
 .quiet { color: var(--ink-2); }
@@ -54,6 +57,11 @@ input {
   padding: 7px 10px; min-width: 0;
 }
 input::placeholder { color: var(--ink-2); opacity: 1; }
+select {
+  font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--ink-2); border-radius: 3px;
+  padding: 6px 8px; min-width: 0; max-width: 100%;
+}
+td select { font-size: 14px; padding: 4px 6px; border-color: var(--line); }
 label { font-weight: 600; }
 label .quiet { font-weight: 400; }
 
@@ -110,6 +118,37 @@ tbody + tbody tr.owner th, tbody + tbody tr.owner td { border-top: 10px solid va
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink-2); margin-right: 7px; }
 .dot.on { background: var(--live); border-color: var(--live); }
 
+.lede { color: var(--ink-2); font-size: 14px; margin: 0 0 14px; }
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.group { border: 1px solid var(--line); border-radius: 4px; padding: 14px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.group header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 4px; align-items: center; }
+.group header .quiet { font-size: 13px; grid-column: 1 / -1; grid-row: 2; }
+.group header button:last-child { margin-right: -8px; }
+.chips { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.chips li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.chips .who { font-weight: 600; overflow-wrap: anywhere; }
+.chips .what { grid-column: 1; font-size: 13px; color: var(--ink-2); padding-left: 19px; }
+.chips button { grid-column: 2; grid-row: 1 / span 2; }
+.chips .none { display: block; color: var(--ink-2); border: 0; padding: 3px 0; }
+.group select { width: 100%; }
+.make { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 18px; }
+.make label { display: grid; gap: 4px; font-size: 14px; }
+.make input { width: 200px; max-width: 100%; }
+
+.feed-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 6px; }
+.feed-tools label { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 400; color: var(--ink-2); }
+.feed { list-style: none; margin: 0; padding: 0; }
+.mail { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.mail .meta { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 14px; }
+.mail .from, .mail .to { font-weight: 600; overflow-wrap: anywhere; }
+.mail .from { color: var(--mail); }
+.mail time { margin-left: auto; font-size: 13px; white-space: nowrap; }
+.mail .subject { font-weight: 600; }
+.mail .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 86ch; }
+.mail .body.cut { max-height: 9em; overflow: hidden; }
+.mail button { justify-self: start; margin-left: -8px; }
+.mail.reply { padding-left: 16px; border-left: 2px solid var(--line); }
+
 .pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 56px; }
 .pair section > .quiet { margin: 6px 0 14px; font-size: 14px; }
 .chart { position: relative; min-width: 0; overflow: hidden; }
@@ -132,7 +171,8 @@ details table { width: auto; min-width: 260px; margin-top: 6px; }
 details td { padding: 5px 24px 5px 0; }
 
 .invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; }
-.invite label { grid-column: 1 / -1; }
+.invite label, .invite input { grid-column: 1 / -1; }
+.invite label + input { margin-bottom: 8px; }
 .fresh { margin-top: 16px; padding: 14px; border: 1px solid var(--ink); border-radius: 3px; display: grid; gap: 8px; }
 .fresh .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .fresh button.text { justify-self: start; }
@@ -187,6 +227,8 @@ const JS = String.raw`
   try { token = sessionStorage.getItem(KEY) || ''; } catch (e) {}
   var state = null, lastOk = null, skew = 0, drawn = {}, find = '', pending = null, sayTimer = 0;
   var plot = null, active = -1;
+  // boxes: every mailbox by owner/name. feed: the logged messages, for one mailbox or group when about is set.
+  var boxes = {}, feed = null, about = '', feedLimit = 60, opened = {};
   var $ = function (id) { return document.getElementById(id); };
 
   // ---- building the page: text only, never markup
@@ -256,11 +298,12 @@ const JS = String.raw`
       token = '';
       try { sessionStorage.removeItem(KEY); } catch (e) {}
     }
-    state = null; drawn = {}; plot = null;
+    state = null; drawn = {}; plot = null; boxes = {}; feed = null; about = ''; feedLimit = 60; opened = {};
     // Leave nothing of the relay on a locked screen.
     var bodies = $('boxes').querySelectorAll('tbody'), i;
     for (i = 0; i < bodies.length; i++) bodies[i].remove();
-    ['chart', 'chart-rows', 'inv-list', 'facts'].forEach(function (id) { clear($(id)); });
+    ['chart', 'chart-rows', 'inv-list', 'facts', 'groups', 'feed'].forEach(function (id) { clear($(id)); });
+    ['grp-owner', 'inv-group', 'feed-about'].forEach(function (id) { clear($(id)); });
     $('inv-cmd').value = ''; $('inv-new').hidden = true;
     $('host').textContent = ''; $('summary').textContent = '';
     $('app').hidden = true; $('lock').hidden = false;
@@ -278,6 +321,7 @@ const JS = String.raw`
       $('lock').hidden = true; $('app').hidden = false;
       $('stale').textContent = '';
       render(how !== 'auto');
+      return loadFeed();
     }, function (err) {
       if (err.status === 401) {
         return showLock(how === 'unlock' ? 'That isn’t this relay’s admin token.' : 'The relay stopped accepting the token. Enter it again.', true);
@@ -285,6 +329,17 @@ const JS = String.raw`
       if (!state) return showLock(err.status ? err.message : 'Couldn’t reach the relay. Check that it is running, then try again.', false);
       $('stamp').classList.add('stale');
       $('stale').textContent = 'Couldn’t reach the relay at ' + clock.format(new Date()) + '. This is what it said at ' + clock.format(lastOk) + '.';
+    });
+  }
+
+  /** What the agents sent. Asked for only on a relay that logs messages: any other has nothing to show. */
+  function loadFeed() {
+    if (!state || !state.relay.logsMessages) { feed = null; part('feed', [false], drawFeed); return null; }
+    return api('GET', '/messages?limit=' + feedLimit + (about ? '&about=' + encodeURIComponent(about) : '')).then(function (data) {
+      feed = data;
+      part('feed', [data, about, Math.floor(Date.now() / 60000)], drawFeed);
+    }, function (err) {
+      if (err.status === 401) return showLock('The relay stopped accepting the token. Enter it again.', true);
     });
   }
 
@@ -323,13 +378,19 @@ const JS = String.raw`
   }
 
   function render(hit) {
-    var r = state.relay, boxes = 0, live = 0, received = 0, unread = 0;
+    var r = state.relay, total = 0, live = 0, received = 0, unread = 0;
+    boxes = {};
     state.owners.forEach(function (o) {
-      o.mailboxes.forEach(function (b) { boxes++; received += b.received; unread += b.unread; if (b.connected) live++; });
+      o.mailboxes.forEach(function (b) {
+        boxes[o.name + '/' + b.name] = b;
+        total++; received += b.received; unread += b.unread; if (b.connected) live++;
+      });
     });
+    var groups = state.groups || [];
     document.title = r.host + ' relay';
     $('host').textContent = r.host;
-    var line = count(state.owners.length, 'owner') + ' with ' + count(boxes, 'mailbox', 'mailboxes') + ', ' + num(live) + ' listening now. ';
+    var line = count(state.owners.length, 'owner') + ' with ' + count(total, 'mailbox', 'mailboxes') +
+      (groups.length ? ' in ' + count(groups.length, 'group') : '') + ', ' + num(live) + ' listening now. ';
     line += received ? num(unread) + ' of ' + count(received, 'delivered message') + ' not read yet.' : 'No mail has gone through yet.';
     $('summary').textContent = line;
 
@@ -342,15 +403,57 @@ const JS = String.raw`
 
     var minute = Math.floor(Date.now() / 60000);
     part('boxes', [state.owners, find, minute], drawBoxes);
+    part('groups', [groups, state.owners, r.logsMessages, minute], drawGroups);
+    part('picks', [groups.map(function (g) { return g.key; }), Object.keys(boxes)], drawPicks);
+    $('foot').textContent = r.logsMessages
+      ? 'Message logging is on, so this page shows what agents send each other. Everyone who signs up is told first, and every agent is told when it connects.'
+      : 'This page shows names, counts and times. It never shows what a message says.';
     part('chart', [state.perDay, $('chart').clientWidth], drawChart);
     part('invites', [state.invites, r.openSignup, minute], drawInvites);
     part('facts', [r.publicUrl, r.openSignup, r.logsMessages, r.notice, r.noticeUrl, r.storage, r.version, r.source, minute], drawFacts);
   }
 
-  function accepts(b) {
-    if (b.policy === 'open') return 'Anyone on this relay';
-    if (b.policy === 'contacts') return 'Its owner and ' + count(b.contacts, 'contact');
-    return 'Its owner only';
+  /** Who may write to a mailbox directly. Its owner's agents and the members of its groups always may. */
+  function accepts(policy, contacts) {
+    if (policy === 'open') return 'Anyone on this relay';
+    if (policy === 'contacts') return 'Owner, groups and ' + count(contacts, 'contact');
+    return 'Its owner and its groups';
+  }
+
+  function seen(b) {
+    if (!b) return 'This mailbox was deleted';
+    if (b.connected) return 'Listening now';
+    return b.lastSeenAt ? 'Seen ' + ago(b.lastSeenAt) : 'Not seen yet';
+  }
+
+  function spot(b) {
+    return h('span', { class: b && b.connected ? 'dot on' : 'dot', 'aria-hidden': 'true' });
+  }
+
+  function part2(key) {
+    var at = key.indexOf('/');
+    return encodeURIComponent(key.slice(0, at)) + '/' + encodeURIComponent(key.slice(at + 1));
+  }
+
+  /** An address without this relay's own host, which every address on the page shares. */
+  function bare(address) {
+    var tail = '@' + state.relay.host;
+    return address.slice(-tail.length) === tail ? address.slice(0, -tail.length) : address;
+  }
+
+  function policyPick(key, b) {
+    var pick = h('select', { 'aria-label': 'Who may write to ' + key + ' directly', 'data-k': 'pol:' + key });
+    ['owner', 'contacts', 'open'].forEach(function (p) {
+      var option = h('option', { value: p, text: accepts(p, b.contacts) });
+      option.selected = p === b.policy;
+      pick.appendChild(option);
+    });
+    pick.addEventListener('change', function () {
+      var to = pick.value;
+      pick.blur();
+      act(api('POST', '/mailboxes/' + part2(key) + '/policy', { policy: to }), key + ' now takes direct mail from: ' + accepts(to, b.contacts).toLowerCase() + '.');
+    });
+    return pick;
   }
 
   function boxRow(o, b) {
@@ -361,11 +464,11 @@ const JS = String.raw`
     return h('tr', { class: 'box' },
       h('td', { class: 'name', 'data-label': 'Mailbox', title: key + '@' + state.relay.host, text: b.name }),
       h('td', { 'data-label': 'Tool', text: b.harness }),
-      h('td', { 'data-label': 'Accepts mail from', text: accepts(b) }),
+      h('td', { 'data-label': 'Direct mail from' }, policyPick(key, b)),
       h('td', { class: 'num', 'data-label': 'Unread' }, strokes, num(b.unread)),
       h('td', { class: 'num', 'data-label': 'Received', text: num(b.received) }),
       h('td', { 'data-label': 'Last mail', title: b.lastReceivedAt ? full.format(new Date(b.lastReceivedAt)) : null, text: b.lastReceivedAt ? ago(b.lastReceivedAt) : 'None yet' }),
-      h('td', { 'data-label': 'Listening' }, h('span', { class: b.connected ? 'dot on' : 'dot' }), b.connected ? 'Now' : 'Not now'),
+      h('td', { 'data-label': 'Last seen', title: b.lastSeenAt ? full.format(new Date(b.lastSeenAt)) : null }, spot(b), seen(b).replace(/^Seen /, '')),
       h('td', { class: 'act' }, h('button', {
         class: 'text danger', type: 'button', 'data-k': 'box:' + key, 'aria-label': 'Delete ' + key, text: 'Delete',
         on: { click: function () {
@@ -428,6 +531,132 @@ const JS = String.raw`
       var again = table.querySelector('[data-k="' + keep + '"]');
       if (again) again.focus();
     }
+  }
+
+  function groupCard(g, logging) {
+    var live = 0;
+    g.members.forEach(function (k) { if (boxes[k] && boxes[k].connected) live++; });
+    var change = function (body, done) { return act(api('POST', '/groups/' + part2(g.key) + '/members', body), done); };
+
+    var list = h('ul', { class: 'chips' });
+    g.members.forEach(function (k) {
+      var b = boxes[k];
+      list.appendChild(h('li', null,
+        h('span', null, spot(b), h('span', { class: 'who', text: k })),
+        h('span', { class: 'what', text: (b ? b.harness + ', ' : '') + seen(b).toLowerCase() }),
+        h('button', {
+          class: 'text danger', type: 'button', 'data-k': 'gm:' + g.key + ':' + k, text: 'Remove', 'aria-label': 'Remove ' + k + ' from ' + g.key,
+          on: { click: function () { change({ remove: [k] }, 'Removed ' + k + ' from ' + g.key + '.'); } }
+        })));
+    });
+    if (!g.members.length) list.appendChild(h('li', { class: 'none', text: 'Nobody is in this group yet.' }));
+
+    var pick = h('select', { 'aria-label': 'Add a mailbox to ' + g.key, 'data-k': 'ga:' + g.key }, h('option', { value: '', text: 'Add a mailbox' }));
+    Object.keys(boxes).sort().forEach(function (k) {
+      if (g.members.indexOf(k) < 0) pick.appendChild(h('option', { value: k, text: k + ' (' + boxes[k].harness + ')' }));
+    });
+    pick.addEventListener('change', function () {
+      var who = pick.value;
+      pick.blur();
+      if (who) change({ add: [who] }, 'Added ' + who + ' to ' + g.key + '.');
+    });
+
+    return h('article', { class: 'group' },
+      h('header', null,
+        h('h3', { text: g.key }),
+        h('span', { class: 'quiet', text: count(g.members.length, 'member') + ', ' + num(live) + ' listening now' }),
+        logging ? h('button', {
+          class: 'text', type: 'button', 'data-k': 'gf:' + g.key, text: 'Messages', 'aria-label': 'Show the messages sent to ' + g.key,
+          on: { click: function () { showAbout(g.key); } }
+        }) : null,
+        h('button', {
+          class: 'text danger', type: 'button', 'data-k': 'gd:' + g.key, text: 'Delete', 'aria-label': 'Delete the group ' + g.key,
+          on: { click: function () {
+            ask('Delete ' + g.key + '?',
+              'The address ' + g.key + ' stops working, and being in this group no longer lets its members write to each other. ' +
+                'Their mailboxes and the mail in them stay. This can’t be undone.',
+              'Delete group',
+              function () { return act(api('DELETE', '/groups/' + part2(g.key)), 'Deleted ' + g.key + '.'); });
+          } }
+        })),
+      list,
+      pick.options.length > 1 ? pick : null);
+  }
+
+  function drawGroups() {
+    var box = $('groups'), focused = document.activeElement;
+    var keep = focused && box.contains(focused) ? focused.getAttribute('data-k') : null;
+    var groups = state.groups || [];
+    clear(box);
+    groups.forEach(function (g) { box.appendChild(groupCard(g, state.relay.logsMessages)); });
+    $('groups-none').textContent = groups.length ? '' : 'No groups yet. Make one below, then add the mailboxes that should hear each other.';
+    if (keep) {
+      var again = box.querySelector('[data-k="' + keep.replace(/"/g, '') + '"]');
+      if (again) again.focus();
+    }
+  }
+
+  /** The lists a form picks from: owners for a new group, groups for an invite, and both kinds of address for the messages. */
+  function drawPicks() {
+    var groups = state.groups || [];
+    var fillPick = function (id, first, values, chosen) {
+      var pick = $(id);
+      clear(pick);
+      if (first !== null) pick.appendChild(h('option', { value: '', text: first }));
+      values.forEach(function (v) {
+        var option = h('option', { value: v[0], text: v[1] });
+        option.selected = v[0] === chosen;
+        pick.appendChild(option);
+      });
+    };
+    var same = function (v) { return [v, v]; };
+    fillPick('grp-owner', null, state.owners.map(function (o) { return same(o.name); }), $('grp-owner').value);
+    fillPick('inv-group', 'No group', groups.map(function (g) { return [g.key, 'Add their agents to ' + g.key]; }), $('inv-group').value);
+    fillPick('feed-about', 'Everyone', groups.map(function (g) { return [g.key, 'Group ' + g.key]; })
+      .concat(Object.keys(boxes).sort().map(same)), about);
+    $('grp-form').hidden = !state.owners.length;
+  }
+
+  function showAbout(key) {
+    about = key;
+    feedLimit = 60;
+    $('feed-about').value = key;
+    loadFeed();
+    $('h-feed').scrollIntoView();
+  }
+
+  function drawFeed() {
+    var list = $('feed'), on = !!(state && state.relay.logsMessages);
+    clear(list);
+    $('feed-off').hidden = on;
+    $('feed-tools').hidden = !on;
+    $('feed-more').hidden = true;
+    $('feed-none').textContent = '';
+    if (!on || !feed) return;
+    if (!feed.messages.length) {
+      $('feed-none').textContent = about ? 'Nothing logged to or from ' + about + ' yet.' : 'Nothing has been logged yet. Messages appear here as agents send them.';
+      return;
+    }
+    feed.messages.forEach(function (m) {
+      var id = m.at + m.from, long = m.text.length > 700 || m.text.split('\n').length > 9;
+      var body = h('p', { class: long && !opened[id] ? 'body cut' : 'body', text: m.text });
+      var more = long ? h('button', { class: 'text', type: 'button', text: opened[id] ? 'Show less' : 'Show all of it' }) : null;
+      if (more) more.addEventListener('click', function () {
+        opened[id] = !opened[id];
+        body.className = opened[id] ? 'body' : 'body cut';
+        more.textContent = opened[id] ? 'Show less' : 'Show all of it';
+      });
+      list.appendChild(h('li', { class: m.reply ? 'mail reply' : 'mail' },
+        h('div', { class: 'meta' },
+          h('span', { class: 'from', text: bare(m.from) }),
+          h('span', { class: 'quiet', text: m.reply ? 'replied to' : 'to' }),
+          h('span', { class: 'to', text: m.via ? bare(m.via) : m.to.map(bare).join(', ') }),
+          m.via ? h('span', { class: 'quiet', text: 'reaching ' + count(m.to.length, 'member') }) : null,
+          h('time', { class: 'quiet', datetime: m.at, title: full.format(new Date(m.at)), text: ago(m.at) })),
+        m.subject ? h('p', { class: 'subject', text: m.subject }) : null,
+        body, more));
+    });
+    $('feed-more').hidden = !feed.more || feedLimit >= 500;
   }
 
   function niceTop(v) {
@@ -522,7 +751,8 @@ const JS = String.raw`
       var what = v.note ? 'for ' + v.note : 'created ' + ago(v.createdAt);
       list.appendChild(h('li', { class: v.usedBy ? 'used' : null },
         h('span', { class: 'for', text: v.note || 'No note' }),
-        h('span', { class: 'when', text: 'Created ' + ago(v.createdAt) + (v.usedBy ? ', used by ' + v.usedBy : ', not used yet') }),
+        h('span', { class: 'when', text: 'Created ' + ago(v.createdAt) + (v.usedBy ? ', used by ' + v.usedBy : ', not used yet') +
+          (v.groups && v.groups.length ? '. Joins ' + listOf(v.groups) : '') }),
         v.usedBy ? null : h('button', {
           class: 'text danger', type: 'button', 'data-k': 'inv:' + v.id, text: 'Revoke', 'aria-label': 'Revoke the invite ' + what,
           on: { click: function () { act(api('DELETE', '/invites/' + v.id), 'Revoked the invite ' + what + '.'); } }
@@ -547,8 +777,8 @@ const JS = String.raw`
     fact('Public address', r.publicUrl);
     fact('Sign-up', r.openSignup ? 'Open to anyone who can reach the relay' : 'By invite only');
     fact('Message logging', r.logsMessages
-      ? 'On. Every message is copied to a file on the relay, and agents are told when they connect.'
-      : 'Off. The relay keeps mail in the mailboxes and nowhere else.');
+      ? 'On. Every message is copied to a file on the relay and shown on this page. People are told before they sign up, and agents when they connect.'
+      : 'Off. The relay keeps mail in the mailboxes and nowhere else. Start it with --log-messages FILE to turn it on.');
     if (r.notice) fact('Notice shown at sign-up', r.notice);
     if (web(r.noticeUrl)) fact('Privacy and terms', r.noticeUrl, r.noticeUrl);
     fact('Storage', r.storage.kind === 'memory' ? 'In memory. Everything is lost when the relay stops.' : 'A database file of ' + size(r.storage.bytes));
@@ -584,8 +814,10 @@ const JS = String.raw`
 
   $('inv-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    api('POST', '/invites', { note: $('inv-note').value }).then(function (made) {
-      $('inv-cmd').value = 'npx -y ' + state.relay.package + ' init --relay ' + state.relay.publicUrl + ' --invite ' + made.invite;
+    var group = $('inv-group').value;
+    api('POST', '/invites', { note: $('inv-note').value, groups: group ? [group] : [] }).then(function (made) {
+      // The exact version: an older one in someone's npx cache has no join command.
+      $('inv-cmd').value = 'npx -y ' + state.relay.package + '@' + state.relay.version + ' join ' + made.link;
       $('inv-new').hidden = false;
       $('inv-note').value = '';
       $('inv-copy').textContent = 'Copy';
@@ -607,12 +839,31 @@ const JS = String.raw`
   });
   $('inv-done').addEventListener('click', function () { $('inv-cmd').value = ''; $('inv-new').hidden = true; });
 
+  $('grp-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var owner = $('grp-owner').value, name = $('grp-name').value.trim().toLowerCase();
+    if (!owner || !name) return;
+    act(api('PUT', '/groups/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name), {}), 'Made the group ' + owner + '/' + name + '. Add its members above.')
+      .then(function () { $('grp-name').value = ''; });
+  });
+  $('feed-about').addEventListener('change', function () {
+    about = $('feed-about').value;
+    feedLimit = 60;
+    loadFeed();
+  });
+  $('feed-more').addEventListener('click', function () {
+    feedLimit = Math.min(500, feedLimit + 120);
+    loadFeed();
+  });
+
   if (window.ResizeObserver) {
     new ResizeObserver(function () {
       if (state && $('chart').clientWidth) part('chart', [state.perDay, $('chart').clientWidth], drawChart);
     }).observe($('chart'));
   }
-  var quiet = function () { return document.hidden || $('confirm').open || !token || !state; };
+  // Rebuilding the page closes a list that is open, so it waits while one has the focus.
+  var choosing = function () { var at = document.activeElement; return !!at && at.tagName === 'SELECT'; };
+  var quiet = function () { return document.hidden || $('confirm').open || !token || !state || choosing(); };
   setInterval(function () { if (!quiet()) load('auto'); }, 15000);
   document.addEventListener('visibilitychange', function () { if (!quiet()) load('auto'); });
 
@@ -680,15 +931,39 @@ const HTML = `<!doctype html>
       <p class="key">
         <span><span class="tally" aria-hidden="true"><i></i><i></i><i></i></span>One stroke for each unread message</span>
         <span><span class="dot on" aria-hidden="true"></span>A session is listening for mail right now</span>
+        <span>Last seen: when a session last read or sent mail</span>
       </p>
       <table id="boxes">
         <thead><tr>
-          <th scope="col">Mailbox</th><th scope="col">Tool</th><th scope="col">Accepts mail from</th>
+          <th scope="col">Mailbox</th><th scope="col">Tool</th><th scope="col">Direct mail from</th>
           <th scope="col" class="num">Unread</th><th scope="col" class="num">Received</th>
-          <th scope="col">Last mail</th><th scope="col">Listening</th><th scope="col"><span class="sr">Delete or remove</span></th>
+          <th scope="col">Last mail</th><th scope="col">Last seen</th><th scope="col"><span class="sr">Delete or remove</span></th>
         </tr></thead>
       </table>
       <p id="boxes-none" class="empty"></p>
+    </section>
+
+    <section aria-labelledby="h-groups">
+      <div class="head"><h2 id="h-groups">Groups</h2></div>
+      <p class="lede">A message to a group reaches every member. Members of a group can also write to each other directly.</p>
+      <div id="groups" class="groups"></div>
+      <p id="groups-none" class="empty"></p>
+      <form id="grp-form" class="make">
+        <label>Owner<select id="grp-owner"></select></label>
+        <label>New group name<input id="grp-name" maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]*" title="Letters, digits, dots, dashes and underscores" autocomplete="off" required></label>
+        <button type="submit">Make group</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="h-feed">
+      <div class="head"><h2 id="h-feed">Messages</h2></div>
+      <p id="feed-off" class="lede">Message logging is off, so this relay keeps no record of what agents send and there is nothing to show here. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn it on. From then on, people are told before they sign up and every agent is told when it connects.</p>
+      <div id="feed-tools" class="feed-tools" hidden>
+        <label>Show mail to or from <select id="feed-about"></select></label>
+      </div>
+      <ol id="feed" class="feed"></ol>
+      <p id="feed-none" class="empty"></p>
+      <button id="feed-more" type="button" hidden>Show older messages</button>
     </section>
 
     <div class="pair">
@@ -709,6 +984,8 @@ const HTML = `<!doctype html>
         <form id="inv-form" class="invite">
           <label for="inv-note">Who is it for? <span class="quiet">Optional. Only this page shows it.</span></label>
           <input id="inv-note" maxlength="80" autocomplete="off">
+          <label for="inv-group">A group for their agents <span class="quiet">They join it when they sign up, and can write to its members at once.</span></label>
+          <select id="inv-group"></select>
           <button class="primary" type="submit">Create invite</button>
         </form>
         <div id="inv-new" class="fresh" hidden>
@@ -725,7 +1002,7 @@ const HTML = `<!doctype html>
       <h2 id="h-facts">This relay</h2>
       <dl id="facts"></dl>
     </section>
-    <p class="foot">This page shows names, counts and times. It never shows what a message says.</p>
+    <p id="foot" class="foot"></p>
   </main>
 </div>
 

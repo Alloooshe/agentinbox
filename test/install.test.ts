@@ -93,6 +93,51 @@ test('init run through npx wires each harness through npx, since nothing is left
   assert.doesNotMatch(readFileSync(join(home, '.codex', 'config.toml'), 'utf8'), /agent-inbox/);
 });
 
+test('update makes a harness that an older version wired start this one, and keeps the mailbox', async () => {
+  const home = newHome();
+  const npx = { npm_command: 'exec' };
+  assert.equal((await cli(home, ['init', 'codex', 'gemini', 'claude-desktop', '--relay', base, '--owner', 'una'], npx)).code, 0);
+  const files = [join(home, '.codex', 'config.toml'), join(home, '.codex', 'hooks.json'), join(home, '.gemini', 'settings.json')];
+  const now = `${PKG_NAME}@${PKG_VERSION}`;
+  const old = `${PKG_NAME}@0.0.9`;
+  // What a machine set up by an older release looks like.
+  for (const f of files) writeFileSync(f, readFileSync(f, 'utf8').replaceAll(now, old));
+  const config = readFileSync(join(home, '.agent-inbox', 'config.json'), 'utf8');
+
+  // A newer init leaves an entry that is already there alone: this is why there is an update.
+  assert.equal((await cli(home, ['init', 'codex', 'gemini', '--relay', base], npx)).code, 0);
+  assert.ok(readFileSync(files[0]!, 'utf8').includes(old) && !readFileSync(files[0]!, 'utf8').includes(now), 'init does not replace the old one');
+
+  const dry = await cli(home, ['update', '--dry-run'], npx);
+  assert.match(dry.out, /\[dry run\] Codex: take out agent-inbox's MCP server and hooks and add them again, started with: npx -y --prefer-offline /);
+  assert.ok(readFileSync(files[0]!, 'utf8').includes(old), 'a dry run writes nothing');
+
+  const update = await cli(home, ['update'], npx);
+  assert.equal(update.code, 0, update.out);
+  assert.match(update.out, new RegExp(`✓ Codex starts npx -y --prefer-offline ${now.replace(/[.@/]/g, '\\$&')}`));
+  assert.match(update.out, /✓ Gemini CLI starts npx/);
+  assert.match(update.out, /Restart your agent sessions so they start it\. Your mailboxes and settings are as they were\./);
+  for (const f of files) {
+    const text = readFileSync(f, 'utf8');
+    assert.ok(!text.includes(old), `${f} still starts the old version`);
+    assert.ok(text.includes(now), `${f} starts this version`);
+  }
+  const toml = readFileSync(files[0]!, 'utf8');
+  assert.equal(toml.split('[mcp_servers.agent-inbox]').length, 2, 'one server, not two');
+  for (const list of Object.values(json(files[1]!).hooks) as any[]) assert.equal(list.length, 1, 'one hook an event, not two');
+  for (const list of Object.values(json(files[2]!).hooks) as any[]) assert.equal(list.length, 1);
+  assert.equal(readFileSync(join(home, '.agent-inbox', 'config.json'), 'utf8'), config, 'the account and the mailboxes are untouched');
+  assert.match((await cli(home, ['status'])).out, /codex\s+una\/codex-.* mcp yes · hooks 3/);
+
+  // A harness with a mailbox and nothing of ours in its files has the plugin: update says how that is updated.
+  assert.equal((await cli(home, ['uninstall', 'gemini'])).code, 0);
+  const plugin = await cli(home, ['update', 'gemini'], npx);
+  assert.match(plugin.out, /· Gemini CLI: nothing here was added by init or join\. If it has the plugin or extension, update it there: gemini extensions update agent-inbox/);
+  assert.doesNotMatch(plugin.out, /Restart/);
+  assert.match((await cli(newHome(), ['update'])).out, /Nothing to update: no agent tool on this machine has agent-inbox\. Start with: agent-inbox join <invite link>/);
+  assert.match((await cli(home, ['update', 'nope'])).out, /Unknown harness "nope"/);
+});
+
 test('installed the usual way, init still wires the plain agent-inbox command', async () => {
   const home = newHome();
   assert.equal((await cli(home, ['init', 'gemini', '--relay', base, '--owner', 'bea'])).code, 0);
@@ -231,7 +276,7 @@ test('the Claude desktop extension: the manifest asks for the relay and invite, 
   assert.equal(m.user_config.invite.required, false);
   assert.equal(m.hooks, undefined, 'the app has no hooks');
   assert.ok(existsSync(m.server.entry_point), 'the entry point is in the package');
-  assert.deepEqual(m.tools.map((t: any) => t.name).sort(), ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami']);
+  assert.deepEqual(m.tools.map((t: any) => t.name).sort(), ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_wait', 'inbox_whoami']);
 
   // What the app does on install: fill the manifest's variables with the dialog's answers and start the server.
   // The user typed a relay and left the invite empty.

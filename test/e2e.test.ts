@@ -167,7 +167,7 @@ test('Codex messages Claude Code: the channel wakes Claude, the reply wakes Code
   const woke = nextDelivery();
   const codex = await mcp(aliHome, 'codex');
   const tools = (await codex.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(tools, ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami']);
+  assert.deepEqual(tools, ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_wait', 'inbox_whoami']);
   const receipt = await call(codex, 'inbox_send', { to: claudeAddr, text: 'Can you review the migration in PR 12?', subject: 'review' });
 
   const wake = await woke;

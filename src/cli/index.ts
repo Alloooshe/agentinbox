@@ -6,23 +6,31 @@ import { spawn } from 'node:child_process';
 import { Relay, dashboardState, DASHBOARD_MIN_TOKEN } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
-import { runInit, unconfigure, wiring, getPolicy, post, claudePluginInstalled, pluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
+import { runInit, runUpdate, unconfigure, wiring, getPolicy, post, claudePluginInstalled, pluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
+import { runJoin } from './join.js';
 import { join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolvePlugins, type RelayPlugin } from '../relay/plugins.js';
 import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
 import { CONFIG_DIR, CONFIG_PATH, saveConfig } from '../core/config.js';
-import { InboxClient, formatForAgent } from '../client.js';
+import { InboxClient, formatForAgent, formatDirectory } from '../client.js';
 import { loadConfig, requireAgent, modeOf, groupModeSummary, AGENT_MODES, type AgentMode } from '../core/config.js';
 import { isValidPart } from '../core/address.js';
+import { NPX_SPEC } from '../core/pkg.js';
 
 const HELP = `agent-inbox — an inbox that wakes coding agents
+
+Join your team (one command: it asks what it needs)
+  agent-inbox join <invite link> [harness...] [--owner NAME] [--mode attended|unattended] [--yes] [--move] [--dry-run]
+                                          an account, a mailbox for each agent tool on this machine, and the team's group
 
 Setup
   agent-inbox init [claude|codex|gemini|antigravity|claude-desktop...] [--relay URL] [--owner NAME] [--invite CODE] [--yes] [--dry-run]
   agent-inbox claude [claude args...]     start Claude Code with the inbox channel on
   agent-inbox status                      relay, mailboxes, unread mail and harness wiring
+  agent-inbox update [harness...] [--dry-run]
+                                          after a new version: make each agent tool start it (mailboxes and settings stay)
   agent-inbox uninstall [harness...] [--delete-mailboxes] [--dry-run]
   agent-inbox rotate <harness>            new token for that mailbox (the old one stops working)
   agent-inbox mode <harness> [attended|unattended]
@@ -36,18 +44,24 @@ Running a relay
                     [--data FILE | --memory] [--closed --admin-token T]
                     [--log-messages FILE] [--notice TEXT] [--notice-url URL] [--source-url URL]
                     [--plugin MODULE ...]   extra checks and features, see docs/PLUGINS.md
-  agent-inbox invite --relay URL --admin-token T     one-time sign-up code for a closed relay
+  agent-inbox invite --relay URL --admin-token T [--note WHO] [--group owner/group]
+                                          a one-time invite link; with --group the newcomer's agents join that group
   With an admin token of ${DASHBOARD_MIN_TOKEN} characters or more, the relay serves a dashboard at /admin.
 
 Messages (--as picks the mailbox when you have several)
   agent-inbox send <to> <text> [--as claude] [--subject S] [--thread ID]
   agent-inbox inbox [--as claude]
+  agent-inbox wait [--as claude] [--timeout SECONDS]   block until mail arrives, then print it (default 600)
   agent-inbox reply <task_id> <text> [--as claude]
   agent-inbox whoami [--as claude]
+  agent-inbox who [--as claude]           who this mailbox can write to, and who is listening now
 
-Access
+Access (group members can write to each other directly; so can the same owner's agents)
   agent-inbox contacts <agent> [--policy owner|contacts|open] [--add ADDR] [--remove ADDR]
-  agent-inbox group <name> <member-address...>
+  agent-inbox groups                      your groups and their members
+  agent-inbox group <name> [member-address...] [--add ADDR] [--remove ADDR] [--delete]
+                                          make a group, or add members to one you own. No members: show it.
+  agent-inbox leave <owner/group>         take your mailboxes out of someone's group
 
 Used by harnesses
   agent-inbox mcp --agent <harness>
@@ -70,6 +84,7 @@ async function main() {
       'log-messages': { type: 'string' }, notice: { type: 'string' }, 'notice-url': { type: 'string' }, 'source-url': { type: 'string' },
       invite: { type: 'string' }, yes: { type: 'boolean' }, 'delete-mailboxes': { type: 'boolean' },
       plugin: { type: 'string', multiple: true },
+      note: { type: 'string' }, timeout: { type: 'string' }, mode: { type: 'string' }, move: { type: 'boolean' }, delete: { type: 'boolean' },
     },
   });
   const v = values as Record<string, any>;
@@ -115,15 +130,30 @@ async function main() {
       return;
     }
     case 'init':
-      return runInit({
+      await runInit({
         harnesses: positionals, relay: v.relay, owner: v.owner, dryRun: v['dry-run'], bin: v.bin, invite: v.invite, yes: v.yes,
       });
+      return;
+    case 'join': {
+      // The link, or a relay address, comes first. Anything after it names a harness.
+      const first = positionals[0] && !HARNESSES.includes(positionals[0] as Harness) ? positionals[0] : undefined;
+      return runJoin({
+        target: first ?? v.relay, invite: v.invite, harnesses: first ? positionals.slice(1) : positionals,
+        owner: v.owner, yes: v.yes, mode: v.mode, move: v.move, dryRun: v['dry-run'], bin: v.bin,
+      });
+    }
     case 'invite': {
       const relay = (v.relay ?? process.env.AGENT_INBOX_RELAY ?? loadConfig()?.relay ?? '').replace(/\/$/, '');
       const token = v['admin-token'] ?? process.env.AGENT_INBOX_ADMIN_TOKEN;
-      if (!relay || !token) throw new Error('Usage: agent-inbox invite --relay URL --admin-token T');
-      const r = await post(relay, '/x/invites', {}, token);
-      console.log(`Invite (works once): ${r.invite}\nThey run: agent-inbox init --relay ${relay} --invite ${r.invite}`);
+      if (!relay || !token) throw new Error('Usage: agent-inbox invite --relay URL --admin-token T [--note WHO] [--group owner/group]');
+      const groups = v.group ? String(v.group).split(',').map((g) => g.trim()).filter(Boolean) : [];
+      const r = await post(relay, '/x/invites', { ...(v.note ? { note: v.note } : {}), ...(groups.length ? { groups } : {}) }, token);
+      // A relay from before invite links answers with the code alone, and cannot attach a group.
+      if (groups.length && !Array.isArray(r.groups)) console.warn(`This relay is older and cannot add newcomers to a group. Add them yourself: agent-inbox group ${groups[0]!.split('/')[1]} --add <their address>`);
+      const link = r.link ?? `${relay}/j/${r.invite}`;
+      console.log(`Invite (works once): ${r.invite}`);
+      if (Array.isArray(r.groups) && r.groups.length) console.log(`Their agents join: ${r.groups.join(', ')}`);
+      console.log(`They run: npx -y ${NPX_SPEC} join ${link}`);
       return;
     }
     case 'rotate': {
@@ -177,6 +207,9 @@ async function main() {
     }
     case 'status':
       return status();
+    case 'update':
+      runUpdate({ harnesses: positionals, dryRun: v['dry-run'], bin: v.bin });
+      return;
     case 'uninstall': {
       const cfg = loadConfig();
       const targets = (positionals.length ? positionals : HARNESSES.filter((h) => !cfg || cfg.agents[h] || wiring(h).mcp || wiring(h).hooks)) as Harness[];
@@ -229,6 +262,24 @@ async function main() {
       console.log(items.length ? formatForAgent(items, mustConfig().agents[mailboxFor(v.as)]) : 'No new messages.');
       return;
     }
+    case 'wait': {
+      // For a script, or an agent's background command: it ends when there is mail to read, and reads nothing itself.
+      const asked = Number(v.timeout ?? 600);
+      const seconds = Math.max(1, Math.min(86_400, Number.isFinite(asked) && asked > 0 ? asked : 600));
+      const c = client(v.as);
+      await c.waitForMail(seconds * 1000);
+      const items = await c.inbox(true);
+      console.log(items.length ? formatForAgent(items, mustConfig().agents[mailboxFor(v.as)]) : `No new messages in ${seconds} seconds.`);
+      // The stream this held open would keep the process alive.
+      process.exit(0);
+    }
+    case 'who': {
+      const dir = await client(v.as).directory();
+      if (!dir) throw new Error('This relay cannot list who you can write to (it is older than this command, or not reachable).');
+      const lines = formatDirectory(dir, { presence: true });
+      console.log(`${dir.address}\n${lines.length ? lines.join('\n') : 'Nobody else yet. Invite a teammate, or add mailboxes to a group: agent-inbox group <name> <address...>'}`);
+      return;
+    }
     case 'reply': {
       const [taskId, ...words] = positionals;
       if (!taskId || !words.length) throw new Error('Usage: agent-inbox reply <task_id> <text>');
@@ -247,11 +298,49 @@ async function main() {
       console.log(await ownerPost(cfg, '/x/contacts', { agent, policy: v.policy, add: v.add, remove: v.remove }));
       return;
     }
+    case 'groups': {
+      const cfg = mustConfig();
+      const { groups } = await ownerCall(cfg, 'GET', '/x/groups');
+      if (!groups.length) console.log('No groups yet. Make one: agent-inbox group <name> <member-address...>');
+      for (const g of groups) console.log(showGroup(g, cfg.owner));
+      return;
+    }
     case 'group': {
       const cfg = mustConfig();
       const [name, ...members] = positionals;
-      if (!name || !members.length) throw new Error('Usage: agent-inbox group <name> <member-address...>');
-      console.log(await ownerPost(cfg, '/x/groups', { name, members }));
+      const usage = 'Usage: agent-inbox group <name> [member-address...] [--add ADDR] [--remove ADDR] [--delete]';
+      if (!name) throw new Error(usage);
+      if (name.includes('/') && !name.startsWith(`${cfg.owner}/`)) throw new Error(`Only ${name.split('/')[0]} can change ${name}. To take your own mailboxes out of it: agent-inbox leave ${name}`);
+      const short = name.split('@')[0]!.split('/').pop()!;
+      if (v.delete) {
+        if (members.length || v.add || v.remove) throw new Error(usage);
+        console.log(`Deleted ${(await ownerCall(cfg, 'DELETE', `/x/groups/${short}`)).deleted}.`);
+        return;
+      }
+      const add = [...members, ...(v.add ?? [])];
+      const remove: string[] = v.remove ?? [];
+      // A relay from before groups could be listed answers 404 here: then the one thing it can do is set the whole list.
+      const known = await ownerCall(cfg, 'GET', '/x/groups').catch(() => undefined);
+      if (!known) {
+        if (!members.length || remove.length || v.add) throw new Error('This relay is older: it can only set a group\'s whole member list. Run: agent-inbox group <name> <every member address...>');
+        console.warn('This relay is older: this sets the whole member list, and anyone not named leaves the group.');
+        console.log(await ownerCall(cfg, 'POST', '/x/groups', { name: short, members }));
+        return;
+      }
+      const exists = (known.groups as any[]).some((g) => g.owner === cfg.owner && g.name === short);
+      if (!exists && !add.length) throw new Error(`You have no group "${short}". Make it: agent-inbox group ${short} <member-address...>`);
+      const group = !exists ? await ownerCall(cfg, 'POST', '/x/groups', { name: short, members: add })
+        : add.length || remove.length ? await ownerCall(cfg, 'POST', `/x/groups/${short}/members`, { add, remove })
+        : (known.groups as any[]).find((g) => g.owner === cfg.owner && g.name === short);
+      console.log(showGroup(group, cfg.owner));
+      return;
+    }
+    case 'leave': {
+      const cfg = mustConfig();
+      const [group] = positionals;
+      if (!group || !group.includes('/')) throw new Error('Usage: agent-inbox leave <owner/group>');
+      const r = await ownerCall(cfg, 'POST', '/x/groups/leave', { group });
+      console.log(r.left.length ? `Left ${r.address}: ${r.left.join(', ')}` : `None of your mailboxes were in ${r.address}.`);
       return;
     }
     default:
@@ -305,15 +394,22 @@ function mustConfig() {
   return cfg;
 }
 
-async function ownerPost(cfg: NonNullable<ReturnType<typeof loadConfig>>, path: string, body: unknown) {
+async function ownerCall(cfg: NonNullable<ReturnType<typeof loadConfig>>, method: string, path: string, body?: unknown) {
   const res = await fetch(cfg.relay + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.ownerToken}` },
-    body: JSON.stringify(body),
+    method,
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${cfg.ownerToken}` },
+    body: body ? JSON.stringify(body) : undefined,
   });
-  const json = (await res.json()) as any;
+  const json = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) throw new Error(json.error ?? res.status);
   return json;
+}
+
+const ownerPost = (cfg: NonNullable<ReturnType<typeof loadConfig>>, path: string, body: unknown) => ownerCall(cfg, 'POST', path, body);
+
+function showGroup(g: { address: string; owner: string; members: string[] }, me: string): string {
+  const members = g.members.length ? g.members.map((m) => `  ${m}`).join('\n') : '  (no members)';
+  return `${g.address}${g.owner === me ? '' : `  (owned by ${g.owner})`}\n${members}`;
 }
 
 main().catch((err) => {

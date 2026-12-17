@@ -84,7 +84,7 @@ const call = async (c: Client, name: string, args: Record<string, unknown> = {})
 const toolNames = async (c: Client) => (await c.listTools()).tools.map((t) => t.name).sort();
 const configPath = (home: string) => join(home, '.agent-inbox', 'config.json');
 const config = (home: string) => JSON.parse(readFileSync(configPath(home), 'utf8'));
-const TOOLS = ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_whoami'];
+const TOOLS = ['inbox_check', 'inbox_reply', 'inbox_send', 'inbox_wait', 'inbox_whoami'];
 
 test('the default relay is written once, in package.json, and the README names the same one', () => {
   assert.equal(DEFAULT_RELAY, JSON.parse(readFileSync('package.json', 'utf8')).config.defaultRelay);
@@ -105,7 +105,7 @@ test('with no config the server still starts, and inbox_setup creates the accoun
   // Any other tool says what to do. Nothing is created on the default relay behind the user's back.
   const early = await call(client, 'inbox_check');
   assert.ok(early.isError);
-  assert.ok(early.text.includes(`Ask the user which relay to use (default ${DEFAULT_RELAY})`) && early.text.includes('inbox_setup'), early.text);
+  assert.ok(early.text.includes('Ask the user for the invite link they were sent') && early.text.includes(`which relay to use (default ${DEFAULT_RELAY})`) && early.text.includes('inbox_setup'), early.text);
   assert.ok(!existsSync(configPath(home)));
 
   const changed = new Promise<void>((done) => client.fallbackNotificationHandler = async (n) => { if (n.method === 'notifications/tools/list_changed') done(); });

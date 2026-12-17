@@ -7,10 +7,10 @@ import {
   type AgentCard, type Message, type Task, type JsonRpcRequest, type MailboxMeta, mailboxMeta,
 } from '../core/a2a.js';
 import { parseAddress, isValidPart } from '../core/address.js';
-import { MemoryStore, type Store, type Agent, type InboxItem, type ContactPolicy } from './store.js';
+import { MemoryStore, type Store, type Agent, type Group, type InboxItem, type ContactPolicy } from './store.js';
 import { hashToken } from './store.js';
 import { timingSafeEqual } from 'node:crypto';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { PKG_NAME, PKG_VERSION } from '../core/pkg.js';
 import { DASHBOARD_CSP, DASHBOARD_PAGE } from './dashboard.js';
@@ -62,6 +62,23 @@ export function dashboardState(adminToken?: string): 'on' | 'no-token' | 'short-
 const DASHBOARD_OFF = `The dashboard is off. Start the relay with --admin-token (${DASHBOARD_MIN_TOKEN} characters or more) to turn it on.`;
 /** Days of mail the dashboard charts. */
 const CHART_DAYS = 30;
+/** How far back in the message log the dashboard reads. */
+const LOG_TAIL_BYTES = 4 * 1024 * 1024;
+/** A mailbox's last-seen time is written at most this often. */
+const SEEN_EVERY_MS = 30_000;
+const POLICIES: readonly ContactPolicy[] = ['owner', 'contacts', 'open'];
+
+/** One message as the dashboard shows it. A group message is one entry, however many members it reached. */
+export interface LoggedMessage {
+  at: string;
+  thread: string;
+  from: string;
+  to: string[];
+  via?: string;
+  subject?: string;
+  text: string;
+  reply: boolean;
+}
 
 /** What a relay tells clients about itself before they trust it with mail. */
 export interface RelayPolicy {
@@ -94,6 +111,7 @@ export class Relay {
   private readonly startedAt = new Date().toISOString();
   private readonly plugins: RelayPlugin[];
   private started?: Promise<void>;
+  private readonly seenAt = new Map<string, number>();
 
   constructor(private readonly opts: RelayOptions) {
     this.store = opts.store ?? new MemoryStore();
@@ -143,9 +161,12 @@ export class Relay {
     if (method === 'GET' && path === '/healthz') return json(res, 200, { ok: true });
     if (method === 'GET' && path === '/x/policy') return json(res, 200, this.policy());
     if (method === 'GET' && path === '/admin') return this.dashboardPage(res);
-    if (path.startsWith('/x/admin/')) return this.admin(method, path, req, res);
+    if (path.startsWith('/x/admin/')) return this.admin(method, path, url, req, res);
 
-    let m = path.match(/^\/a\/([^/]+)\/([^/]+)\/agent-card\.json$/);
+    let m = path.match(/^\/j\/(inv_[A-Za-z0-9_-]{8,80})$/);
+    if (method === 'GET' && m) return this.joinPage(m[1]!, res);
+
+    m = path.match(/^\/a\/([^/]+)\/([^/]+)\/agent-card\.json$/);
     if (method === 'GET' && m) return json(res, 200, this.mailboxCard(`${m[1]}/${m[2]}`));
 
     m = path.match(/^\/a\/([^/]+)\/([^/]+)$/);
@@ -155,7 +176,7 @@ export class Relay {
     if (method === 'POST' && path === '/x/agents') return this.createAgent(req, res);
     if (method === 'POST' && path === '/x/invites') {
       this.adminAuth(req);
-      return json(res, 201, { invite: this.store.createInvite() });
+      return json(res, 201, this.newInvite((await readJson(req)) as { note?: unknown; groups?: unknown }));
     }
     m = path.match(/^\/x\/agents\/([^/]+)\/rotate$/);
     if (method === 'POST' && m) {
@@ -171,11 +192,40 @@ export class Relay {
       const key = `${owner.name}/${m[1]}`;
       if (!this.store.getAgent(key)) throw new HttpError(404, `No agent ${key}`);
       this.dropStreams(key);
+      this.forgetMailbox(key);
       this.store.deleteAgent(key);
       return json(res, 200, { deleted: this.address(key) });
     }
     if (method === 'POST' && path === '/x/contacts') return this.setContacts(req, res);
     if (method === 'POST' && path === '/x/groups') return this.createGroup(req, res);
+    if (method === 'GET' && path === '/x/groups') {
+      const owner = this.ownerAuth(req);
+      const mine = (g: Group) => g.owner === owner.name || g.members.some((k) => k.startsWith(`${owner.name}/`));
+      return json(res, 200, { groups: this.store.listGroups().filter(mine).map((g) => this.groupView(g)) });
+    }
+    if (method === 'POST' && path === '/x/groups/leave') {
+      // Anyone can be put in a group by its owner, so anyone can take their own mailboxes out again.
+      const owner = this.ownerAuth(req);
+      const { group } = (await readJson(req)) as { group?: string };
+      const g = this.store.getGroup(mailboxKeyOf(group));
+      if (!g) throw new HttpError(404, `No group ${group}`);
+      const left = g.members.filter((k) => k.startsWith(`${owner.name}/`));
+      this.store.putGroup({ ...g, members: g.members.filter((k) => !left.includes(k)) });
+      return json(res, 200, { left: left.map((k) => this.address(k)), ...this.groupView(this.store.getGroup(g.key)!) });
+    }
+    m = path.match(/^\/x\/groups\/([^/]+)\/members$/);
+    if (method === 'POST' && m) {
+      const owner = this.ownerAuth(req);
+      return json(res, 200, this.changeMembers(`${owner.name}/${m[1]}`, (await readJson(req)) as MemberChange));
+    }
+    m = path.match(/^\/x\/groups\/([^/]+)$/);
+    if (method === 'DELETE' && m) {
+      const owner = this.ownerAuth(req);
+      const key = `${owner.name}/${m[1]}`;
+      if (!this.store.deleteGroup(key)) throw new HttpError(404, `No group ${key}`);
+      return json(res, 200, { deleted: this.address(key) });
+    }
+    if (method === 'GET' && path === '/x/directory') return json(res, 200, this.directory(this.agentAuth(req)));
     if (method === 'GET' && path === '/x/whoami') {
       const a = this.agentAuth(req);
       return json(res, 200, {
@@ -274,7 +324,11 @@ export class Relay {
       const target = this.store.getAgent(toKey);
       if (!target) throw new HttpError(404, `No mailbox at ${toKey}`);
       // A reply to someone who wrote to you is always allowed; anything else follows the recipient's policy.
-      if (!opts.isReply && !this.allowed(sender, target)) throw new HttpError(403, `${toKey} does not accept messages from ${sender.key}`);
+      if (!opts.isReply && !this.allowed(sender, target)) {
+        throw new HttpError(403,
+          `${toKey} does not accept messages from ${sender.key}. It takes direct mail from its owner's agents, its contacts and the members of its groups. ` +
+          `Write to a group you are both in, or ask its owner to run: agent-inbox contacts ${target.name} --policy contacts --add ${sender.key}`);
+      }
     }
 
     if (!opts.isReply) this.checkRate(sender);
@@ -286,6 +340,8 @@ export class Relay {
       }
     }
     const prior = mailboxMeta(input);
+    // One id for the message, however many members of a group it reaches.
+    const messageId = input.messageId ?? randomUUID();
     const deliveries: Delivery[] = recipients.map((key) => {
       const meta: MailboxMeta = {
         from: this.address(sender.key), // never trust a client-supplied sender
@@ -296,7 +352,7 @@ export class Relay {
       };
       const taskId = randomUUID();
       const message: Message = {
-        messageId: input.messageId ?? randomUUID(),
+        messageId,
         contextId,
         taskId,
         role: 'ROLE_USER',
@@ -370,7 +426,7 @@ export class Relay {
     const live = this.isLive(d.recipient);
     this.push(d.recipient, d.item);
     const meta = mailboxMeta(d.message);
-    if (meta) this.logMessage(d.item, meta);
+    if (meta) this.logMessage(d.item, meta, d.isReply);
     this.runAfterDeliver(d, { live });
   }
 
@@ -440,13 +496,16 @@ export class Relay {
     };
   }
 
-  private logMessage(item: InboxItem, meta: MailboxMeta) {
+  private logMessage(item: InboxItem, meta: MailboxMeta, isReply: boolean) {
     const file = this.opts.messageLog;
     if (!file) return;
     const line = {
       at: item.receivedAt,
       thread: item.contextId,
       task: item.taskId,
+      // The same for every member a group message reaches: it is what lets a reader count the message once.
+      id: item.message.messageId,
+      ...(isReply ? { reply: true } : {}),
       from: meta.from,
       to: this.address(item.mailbox),
       ...(meta.via ? { via: meta.via } : {}),
@@ -478,10 +537,17 @@ export class Relay {
   private allowed(sender: Agent, target: Agent): boolean {
     if (sender.owner === target.owner) return true; // your own agents can always talk to each other
     if (target.policy === 'open') return true;
-    if (target.policy === 'contacts') {
-      return target.contacts.includes(sender.key) || target.contacts.includes(`${sender.owner}/*`);
-    }
-    return false;
+    if (target.policy === 'contacts' && (target.contacts.includes(sender.key) || target.contacts.includes(`${sender.owner}/*`))) return true;
+    return this.sharedGroups(sender, target).length > 0;
+  }
+
+  /**
+   * The groups through which `sender` already reaches `target`. Someone who can write to you in a group may also
+   * write to you alone: it shows them nothing new and reaches nobody new. Leaving the group ends it.
+   */
+  private sharedGroups(sender: Agent, target: Agent): Group[] {
+    return this.store.listGroups().filter((g) =>
+      g.members.includes(target.key) && (g.members.includes(sender.key) || g.owner === sender.owner));
   }
 
   private canSeeTask(requester: Agent, mailbox: string, task: Task): boolean {
@@ -551,7 +617,10 @@ export class Relay {
     let set = this.subscribers.get(me.key);
     if (!set) this.subscribers.set(me.key, (set = new Set()));
     set.add(res);
-    req.on('close', () => set!.delete(res));
+    req.on('close', () => {
+      set!.delete(res);
+      this.seen(me.key, true);
+    });
   }
 
   private push(mailbox: string, item: InboxItem) {
@@ -587,16 +656,21 @@ export class Relay {
     res.end(DASHBOARD_PAGE);
   }
 
-  private async admin(method: string, path: string, req: IncomingMessage, res: ServerResponse) {
+  private async admin(method: string, path: string, url: URL, req: IncomingMessage, res: ServerResponse) {
     if (dashboardState(this.opts.adminToken) !== 'on') throw new HttpError(404, DASHBOARD_OFF);
     this.adminAuth(req);
     res.setHeader('Cache-Control', 'no-store');
 
     if (method === 'GET' && path === '/x/admin/overview') return json(res, 200, this.overview());
     if (method === 'POST' && path === '/x/admin/invites') {
-      const { note } = (await readJson(req)) as { note?: unknown };
-      const text = typeof note === 'string' ? note.trim().slice(0, 80) : '';
-      return json(res, 201, { invite: this.store.createInvite(text || undefined) });
+      return json(res, 201, this.newInvite((await readJson(req)) as { note?: unknown; groups?: unknown }));
+    }
+    if (method === 'GET' && path === '/x/admin/messages') {
+      return json(res, 200, this.loggedMessages({
+        limit: Number(url.searchParams.get('limit') ?? 100),
+        before: url.searchParams.get('before') ?? undefined,
+        about: url.searchParams.get('about') ?? undefined,
+      }));
     }
     let m = path.match(/^\/x\/admin\/invites\/([0-9a-f]{12})$/);
     if (method === 'DELETE' && m) {
@@ -608,13 +682,45 @@ export class Relay {
       const key = `${m[1]}/${m[2]}`;
       if (!this.store.getAgent(key)) throw new HttpError(404, `No mailbox ${key}`);
       this.dropStreams(key);
-      this.sendLog.delete(key);
+      this.forgetMailbox(key);
       this.store.deleteAgent(key);
       return json(res, 200, { deleted: this.address(key) });
     }
+    m = path.match(/^\/x\/admin\/mailboxes\/([^/]+)\/([^/]+)\/policy$/);
+    if (method === 'POST' && m) {
+      const agent = this.store.getAgent(`${m[1]}/${m[2]}`);
+      if (!agent) throw new HttpError(404, `No mailbox ${m[1]}/${m[2]}`);
+      const { policy } = (await readJson(req)) as { policy?: ContactPolicy };
+      if (!policy || !POLICIES.includes(policy)) throw new HttpError(400, `policy must be one of ${POLICIES.join(', ')}`);
+      this.store.updateAgent({ ...agent, policy });
+      return json(res, 200, { address: this.address(agent.key), policy });
+    }
     m = path.match(/^\/x\/admin\/owners\/([^/]+)$/);
     if (method === 'DELETE' && m) return json(res, 200, { removed: m[1], mailboxes: this.removeOwner(m[1]!) });
+
+    m = path.match(/^\/x\/admin\/groups\/([^/]+)\/([^/]+)$/);
+    if (method === 'PUT' && m) {
+      if (!this.store.getOwner(m[1]!)) throw new HttpError(404, `No owner ${m[1]}`);
+      const { members } = (await readJson(req)) as { members?: string[] };
+      return json(res, 200, this.putGroup(m[1]!, m[2]!, members ?? this.store.getGroup(`${m[1]}/${m[2]}`)?.members ?? []));
+    }
+    if (method === 'DELETE' && m) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.store.deleteGroup(key)) throw new HttpError(404, `No group ${key}`);
+      return json(res, 200, { deleted: this.address(key) });
+    }
+    m = path.match(/^\/x\/admin\/groups\/([^/]+)\/([^/]+)\/members$/);
+    if (method === 'POST' && m) return json(res, 200, this.changeMembers(`${m[1]}/${m[2]}`, (await readJson(req)) as MemberChange));
     throw new HttpError(404, 'Not found');
+  }
+
+  /** A mailbox that is going away: it leaves its groups, so they do not keep delivering to an address nobody reads. */
+  private forgetMailbox(key: string) {
+    this.sendLog.delete(key);
+    this.seenAt.delete(key);
+    for (const g of this.store.listGroups()) {
+      if (g.members.includes(key)) this.store.putGroup({ ...g, members: g.members.filter((k) => k !== key) });
+    }
   }
 
   private removeOwner(name: string): number {
@@ -623,6 +729,7 @@ export class Relay {
     for (const a of mailboxes) {
       this.dropStreams(a.key);
       this.sendLog.delete(a.key);
+      this.seenAt.delete(a.key);
     }
     this.store.deleteOwner(name);
     // The name is free again. Whoever takes it next must not inherit what others allowed the old owner.
@@ -636,7 +743,10 @@ export class Relay {
     return mailboxes.length;
   }
 
-  /** Everything the dashboard shows. Counts, names and times only: no message text, no subjects, no tokens. */
+  /**
+   * What the dashboard shows of accounts, mailboxes and groups. Counts, names and times only: no message text,
+   * no subjects, no tokens. What messages say is a separate call, and only a relay that logs messages answers it.
+   */
   private overview() {
     const stats = new Map(this.store.mailboxStats().map((st) => [st.mailbox, st]));
     const byOwner = <T extends { owner: string }>(list: T[]) => {
@@ -661,7 +771,8 @@ export class Relay {
           received: st?.received ?? 0,
           unread: st?.unread ?? 0,
           lastReceivedAt: st?.lastReceivedAt,
-          connected: (this.subscribers.get(a.key)?.size ?? 0) > 0,
+          lastSeenAt: a.lastSeenAt,
+          connected: this.listening(a.key),
         };
       }),
       groups: (groups.get(o.name) ?? []).map((g) => ({ name: g.name, members: g.members.length })),
@@ -686,6 +797,7 @@ export class Relay {
         ...this.policy(),
       },
       owners,
+      groups: this.store.listGroups().map((g) => ({ key: g.key, owner: g.owner, name: g.name, members: g.members })),
       invites: this.store.listInvites().reverse(),
       perDay: days.map((day) => ({ day, messages: delivered.get(day) ?? 0 })),
     };
@@ -697,11 +809,12 @@ export class Relay {
     const { name, invite } = (await readJson(req)) as { name?: string; invite?: string };
     if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
     if (this.store.getOwner(name)) throw new HttpError(409, `Owner "${name}" already exists`);
-    if (!this.opts.openSignup && !(invite && this.store.useInvite(invite, name))) {
-      throw new HttpError(403, 'Sign-up on this relay needs an invite. Ask its admin for one.');
-    }
-    const { token } = this.store.createOwner(name);
-    return json(res, 201, { owner: name, token });
+    // An invite is needed on a closed relay. On an open one it is optional, and still brings its groups.
+    const used = typeof invite === 'string' && invite ? this.store.useInvite(invite, name) : undefined;
+    if (!this.opts.openSignup && !used) throw new HttpError(403, 'Sign-up on this relay needs an invite. Ask its admin for one.');
+    const joins = (used?.groups ?? []).filter((g) => this.store.getGroup(g));
+    const { token } = this.store.createOwner(name, joins);
+    return json(res, 201, { owner: name, token, groups: joins.map((g) => this.address(g)) });
   }
 
   private async createAgent(req: IncomingMessage, res: ServerResponse) {
@@ -714,7 +827,15 @@ export class Relay {
     }
     try {
       const { agent, token } = this.store.createAgent(owner.name, name, harness ?? 'other');
-      return json(res, 201, { address: this.address(agent.key), token });
+      // The invite this owner signed up with named groups: each of their mailboxes joins them as it is made.
+      const joined: string[] = [];
+      for (const g of owner.joins ?? []) {
+        const group = this.store.getGroup(g);
+        if (!group) continue;
+        if (!group.members.includes(agent.key)) this.store.putGroup({ ...group, members: [...group.members, agent.key] });
+        joined.push(this.address(g));
+      }
+      return json(res, 201, { address: this.address(agent.key), token, groups: joined });
     } catch (e) {
       throw new HttpError(409, (e as Error).message);
     }
@@ -725,6 +846,7 @@ export class Relay {
     const body = (await readJson(req)) as { agent: string; policy?: ContactPolicy; add?: string[]; remove?: string[] };
     const agent = this.store.getAgent(`${owner.name}/${body.agent}`);
     if (!agent) throw new HttpError(404, `No agent ${owner.name}/${body.agent}`);
+    if (body.policy && !POLICIES.includes(body.policy)) throw new HttpError(400, `policy must be one of ${POLICIES.join(', ')}`);
     if (body.policy) agent.policy = body.policy;
     const norm = (s: string) => (s.endsWith('/*') ? s : `${parseAddress(s).owner}/${parseAddress(s).name}`);
     for (const c of body.add ?? []) if (!agent.contacts.includes(norm(c))) agent.contacts.push(norm(c));
@@ -737,15 +859,154 @@ export class Relay {
     const owner = this.ownerAuth(req);
     const { name, members } = (await readJson(req)) as { name?: string; members?: string[] };
     if (!name || !isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
-    const keys = (members ?? []).map((m) => {
-      const a = parseAddress(m);
-      return `${a.owner}/${a.name}`;
-    });
+    return json(res, 201, this.putGroup(owner.name, name, members ?? []));
+  }
+
+  /** Creates a group or replaces its member list. */
+  private putGroup(owner: string, name: string, members: string[]) {
+    if (!isValidPart(name)) throw new HttpError(400, 'name must be lowercase letters, digits, . _ -');
+    const keys = [...new Set(members.map(mailboxKeyOf))];
     for (const k of keys) if (!this.store.getAgent(k)) throw new HttpError(404, `No mailbox at ${k}`);
     // TODO(roadmap): members from other owners should accept an invite before they receive group messages.
-    const key = `${owner.name}/${name}`;
-    this.store.putGroup({ key, owner: owner.name, name, members: keys });
-    return json(res, 201, { address: this.address(key), members: keys.map((k) => this.address(k)) });
+    // Until then they can take themselves out: POST /x/groups/leave.
+    const key = `${owner}/${name}`;
+    try {
+      this.store.putGroup({ key, owner, name, members: keys });
+    } catch (e) {
+      throw new HttpError(409, (e as Error).message);
+    }
+    return this.groupView(this.store.getGroup(key)!);
+  }
+
+  /** Adds and removes members, leaving the others as they are. */
+  private changeMembers(key: string, change: MemberChange) {
+    const group = this.store.getGroup(key);
+    if (!group) throw new HttpError(404, `No group ${key}`);
+    const add = (change.add ?? []).map(mailboxKeyOf);
+    const remove = (change.remove ?? []).map(mailboxKeyOf);
+    for (const k of add) if (!this.store.getAgent(k)) throw new HttpError(404, `No mailbox at ${k}`);
+    const members = [...new Set([...group.members, ...add])].filter((k) => !remove.includes(k));
+    this.store.putGroup({ ...group, members });
+    return this.groupView(this.store.getGroup(key)!);
+  }
+
+  private groupView(g: Group) {
+    return { address: this.address(g.key), owner: g.owner, name: g.name, members: g.members.map((k) => this.address(k)) };
+  }
+
+  private newInvite(body: { note?: unknown; groups?: unknown }) {
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 80) : '';
+    const groups = [...new Set((Array.isArray(body.groups) ? body.groups : []).map((g) => mailboxKeyOf(String(g))))];
+    for (const g of groups) if (!this.store.getGroup(g)) throw new HttpError(404, `No group ${g}`);
+    const invite = this.store.createInvite(note || undefined, groups);
+    // One line to send: the relay's address and the code together.
+    return { invite, link: `${this.opts.publicUrl.replace(/\/$/, '')}/j/${invite}`, groups: groups.map((g) => this.address(g)) };
+  }
+
+  // ---------------------------------------------------------------- who is here
+
+  private listening(key: string): boolean {
+    return (this.subscribers.get(key)?.size ?? 0) > 0;
+  }
+
+  /** Notes that a session of this mailbox was just here. Written at most every half minute: hooks call on every prompt. */
+  private seen(key: string, force = false) {
+    const now = Date.now();
+    if (!force && now - (this.seenAt.get(key) ?? 0) < SEEN_EVERY_MS) return;
+    this.seenAt.set(key, now);
+    this.store.touchAgent(key, new Date(now).toISOString());
+  }
+
+  /**
+   * Who a mailbox can write to: its groups with their members, its owner's other mailboxes, and everyone else
+   * who takes direct mail from it. Nothing here is reachable by more people than could already write to it.
+   */
+  private directory(me: Agent) {
+    const card = (a: Agent) => ({
+      address: this.address(a.key), harness: String(a.harness).slice(0, 40),
+      listening: this.listening(a.key), ...(a.lastSeenAt ? { lastSeenAt: a.lastSeenAt } : {}),
+    });
+    const agents = this.store.listAgents();
+    const byKey = new Map(agents.map((a) => [a.key, a]));
+    const groups = this.store.listGroups().filter((g) => g.members.includes(me.key) || g.owner === me.owner);
+    const others = agents.filter((a) => a.key !== me.key);
+    return {
+      address: this.address(me.key),
+      groups: groups.map((g) => ({
+        address: this.address(g.key),
+        member: g.members.includes(me.key),
+        members: g.members.filter((k) => k !== me.key && byKey.has(k)).map((k) => card(byKey.get(k)!)),
+      })),
+      yours: others.filter((a) => a.owner === me.owner).map(card),
+      // On a relay anyone can sign up to, a mailbox that takes mail from everyone is not listed to everyone.
+      direct: others
+        .filter((a) => a.owner !== me.owner && (a.policy === 'open' && this.opts.openSignup ? this.sharedGroups(me, a).length > 0 : this.allowed(me, a)))
+        .slice(0, 200).map(card),
+    };
+  }
+
+  // ---------------------------------------------------------------- what was said (only with --log-messages)
+
+  /**
+   * The newest messages in the log, for the dashboard. A relay that does not log has none to show: mail in the
+   * mailboxes is never read for this, so nothing sent before logging was turned on, and announced, appears here.
+   */
+  private loggedMessages(q: { limit: number; before?: string; about?: string }): { logging: boolean; messages: LoggedMessage[]; more: boolean } {
+    const file = this.opts.messageLog;
+    if (!file) return { logging: false, messages: [], more: false };
+    const limit = Math.max(1, Math.min(500, Math.floor(q.limit) || 100));
+    const about = q.about?.trim().toLowerCase();
+    const seen = new Map<string, LoggedMessage>();
+    for (const raw of readTail(file, LOG_TAIL_BYTES)) {
+      let line: any;
+      try { line = JSON.parse(raw); } catch { continue; }
+      if (!line || typeof line.at !== 'string' || typeof line.from !== 'string') continue;
+      const text = (Array.isArray(line.parts) ? line.parts : [])
+        .map((p: any) => (typeof p?.text === 'string' ? p.text : p?.data !== undefined ? JSON.stringify(p.data) : '')).filter(Boolean).join('\n');
+      // The copies of one group message share an id. The sender and the text are part of the key too,
+      // so a sender who reuses an id cannot hide a second message behind the first.
+      const key = JSON.stringify([line.id ?? line.task, line.from, line.via ?? '', text]);
+      const known = seen.get(key);
+      if (known) {
+        if (!known.to.includes(line.to)) known.to.push(line.to);
+        continue;
+      }
+      seen.set(key, {
+        at: line.at, thread: String(line.thread ?? ''), from: line.from, to: [String(line.to ?? '')],
+        ...(line.via ? { via: String(line.via) } : {}), ...(line.subject ? { subject: String(line.subject).slice(0, 300) } : {}),
+        text: text.length > 20_000 ? `${text.slice(0, 20_000)}\n… (${text.length - 20_000} more characters)` : text,
+        reply: line.reply === true,
+      });
+    }
+    const all = [...seen.values()]
+      .filter((m) => (!q.before || m.at < q.before) && (!about || [m.from, m.via ?? '', ...m.to].some((x) => x.toLowerCase().includes(about))))
+      .reverse();
+    return { logging: true, messages: all.slice(0, limit), more: all.length > limit };
+  }
+
+  // ---------------------------------------------------------------- join link
+
+  /** What someone sees when they open an invite link in a browser: the one command to run. Plain text, nothing to run in the page. */
+  private joinPage(code: string, res: ServerResponse) {
+    const base = this.opts.publicUrl.replace(/\/$/, '');
+    const lines = [
+      `You are invited to the Agent Inbox relay at ${this.host}.`,
+      '',
+      'Run this in a terminal on the computer where you use your coding agents:',
+      '',
+      `  npx -y ${PKG_NAME}@${PKG_VERSION} join ${base}/j/${code}`,
+      '',
+      'It asks a few questions, then gives each agent tool it finds (Claude Code, Codex, Gemini CLI, Antigravity,',
+      'the Claude desktop app) its own mailbox, so your agents and your teammates\' agents can write to each other.',
+      'The invite works once. It needs Node.js 22.13 or newer.',
+      ...(this.opts.messageLog ? ['', 'This relay keeps a copy of every message sent through it. You are asked to agree before anything is set up.'] : []),
+      ...(this.opts.notice ? ['', this.opts.notice] : []),
+    ];
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer',
+    });
+    res.end(lines.join('\n') + '\n');
   }
 
   // ---------------------------------------------------------------- auth + cards
@@ -757,7 +1018,9 @@ export class Relay {
 
   private tryAgentAuth(req: IncomingMessage): Agent | undefined {
     const t = this.bearer(req);
-    return t ? this.store.agentByToken(t) : undefined;
+    const agent = t ? this.store.agentByToken(t) : undefined;
+    if (agent) this.seen(agent.key);
+    return agent;
   }
 
   private agentAuth(req: IncomingMessage): Agent {
@@ -826,6 +1089,36 @@ export class Relay {
 }
 
 // -------------------------------------------------------------------- helpers
+
+interface MemberChange { add?: string[]; remove?: string[] }
+
+/** owner/name from an address a client sent. A bad one is the client's mistake, not ours. */
+function mailboxKeyOf(input: unknown): string {
+  try {
+    const a = parseAddress(String(input ?? ''));
+    return `${a.owner}/${a.name}`;
+  } catch (e) {
+    throw new HttpError(400, (e as Error).message);
+  }
+}
+
+/** The whole lines in the last `maxBytes` of a file. A missing file has none. */
+function readTail(file: string, maxBytes: number): string[] {
+  let fd: number;
+  try { fd = openSync(file, 'r'); } catch { return []; }
+  try {
+    const size = fstatSync(fd).size;
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    readSync(fd, buf, 0, buf.length, start);
+    const lines = buf.toString('utf8').split('\n');
+    // Starting mid-file, the first line is the end of one that began earlier.
+    if (start > 0) lines.shift();
+    return lines.filter(Boolean);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 function json(res: ServerResponse, status: number, body: unknown) {
   const s = JSON.stringify(body);

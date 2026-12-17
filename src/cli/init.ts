@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Ali (https://github.com/Alloooshe)
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { homedir, hostname, userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
-import { loadConfig, saveConfig, type LocalConfig } from '../core/config.js';
+import { loadConfig, saveConfig, CONFIG_DIR, CONFIG_PATH, type LocalConfig } from '../core/config.js';
 import { DEFAULT_RELAY, NPX_SPEC } from '../core/pkg.js';
 
 export const HARNESSES = ['claude', 'codex', 'gemini', 'antigravity', 'claude-desktop'] as const;
@@ -21,6 +21,25 @@ interface InitOptions {
   invite?: string;
   /** Agree to the relay's notice (for example message logging) without being asked. */
   yes?: boolean;
+  /** Called for each harness in place of the "✓ harness: address" line. */
+  report?: (harness: Harness, address: string | undefined) => void;
+  /** Leave out the closing lines: the caller says its own. */
+  quiet?: boolean;
+}
+
+/** What `init` did: the mailboxes it made or found, and the groups the relay put the new ones in. */
+export interface InitResult { harnesses: Harness[]; groups: string[] }
+
+/**
+ * This machine is about to forget its account on one relay for an account on another. The mailboxes stay on the
+ * old relay, and their tokens exist nowhere but in this file: keep a copy, so going back is a file to copy.
+ */
+export function keepOldConfig(cfg: LocalConfig): string {
+  const host = (() => { try { return new URL(cfg.relay).host; } catch { return 'old'; } })().replace(/[^a-z0-9.-]+/gi, '-');
+  const kept = join(CONFIG_DIR, `config.${host}.json`);
+  copyFileSync(CONFIG_PATH, kept);
+  chmodSync(kept, 0o600);
+  return kept;
 }
 
 /**
@@ -100,7 +119,7 @@ export const mailboxName = (h: string) => slug(`${h}-${hostname().split('.')[0]}
  *   3. adds the MCP server and the hooks to each harness's own config files (backing them up first).
  * The Claude desktop app has no hooks or channels, so it only gets the MCP server.
  */
-export async function runInit(opts: InitOptions): Promise<void> {
+export async function runInit(opts: InitOptions): Promise<InitResult> {
   const launch = launcher(opts.bin);
   const harnesses = (opts.harnesses.length ? opts.harnesses : HARNESSES.filter(installed)) as Harness[];
   for (const h of harnesses) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
@@ -115,10 +134,12 @@ export async function runInit(opts: InitOptions): Promise<void> {
   } else if (!cfg || cfg.relay !== relay) {
     await acceptPolicy(relay, !!opts.yes);
     const r = await post(relay, '/x/owners', { name: owner, ...(opts.invite ? { invite: opts.invite } : {}) });
+    if (cfg) console.log(`This machine was set up on ${cfg.relay}. That config is kept in ${keepOldConfig(cfg)}.`);
     cfg = { relay, owner, ownerToken: r.token, agents: {} } satisfies LocalConfig;
     saveConfig(cfg);
   }
 
+  const groups = new Set<string>();
   for (const h of harnesses) {
     let address = cfg?.agents[h]?.address;
     if (!address && !opts.dryRun) {
@@ -126,11 +147,16 @@ export async function runInit(opts: InitOptions): Promise<void> {
       cfg!.agents[h] = { ...cfg!.agents[h], address: r.address, token: r.token };
       saveConfig(cfg!);
       address = r.address;
+      for (const g of Array.isArray(r.groups) ? r.groups : []) groups.add(String(g));
     }
     configure(h, launch, !!opts.dryRun);
-    console.log(`✓ ${h}: ${address ?? '(new mailbox)'}`);
+    if (opts.report) opts.report(h, address);
+    else console.log(`✓ ${h}: ${address ?? '(new mailbox)'}`);
   }
+  const result: InitResult = { harnesses, groups: [...groups] };
+  if (opts.quiet) return result;
 
+  if (result.groups.length) console.log(`\nYour agents are in ${result.groups.join(' and ')}. \`agent-inbox who\` shows the other members.`);
   console.log('\nDone. Restart your agent sessions to pick up the inbox.');
   if (harnesses.includes('claude')) {
     console.log(`Claude Code: start with \`${launch.join(' ')} claude\` so new mail wakes the session (channels, research preview).`);
@@ -138,6 +164,7 @@ export async function runInit(opts: InitOptions): Promise<void> {
   if (harnesses.includes('claude-desktop')) {
     console.log('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its agent inbox.');
   }
+  return result;
 }
 
 // ------------------------------------------------------------------ relay notice
@@ -178,6 +205,67 @@ async function acceptPolicy(relay: string, yes: boolean) {
   const answer = await rl.question('Continue and create your mailboxes here? [y/N] ');
   rl.close();
   if (!/^y(es)?$/i.test(answer.trim())) throw new Error('Stopped. Nothing was set up.');
+}
+
+// ------------------------------------------------------------------ update
+
+/** What each agent tool is called when we talk to a person. */
+export const HARNESS_LABEL: Record<Harness, string> = {
+  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', 'claude-desktop': 'Claude desktop app',
+};
+
+/** How a harness updates a plugin it installed itself. The plugin is the harness's to change, so `update` says this and leaves it. */
+const PLUGIN_UPDATE: Record<Harness, string> = {
+  claude: `claude plugin marketplace update agent-inbox && claude plugin update ${CLAUDE_PLUGIN}`,
+  codex: 'codex plugin marketplace upgrade',
+  gemini: 'gemini extensions update agent-inbox',
+  antigravity: 'agy plugin install https://github.com/Alloooshe/agentinbox/tree/main/plugins/antigravity',
+  'claude-desktop': 'open the new agent-inbox .mcpb from https://github.com/Alloooshe/agentinbox/releases/latest',
+};
+
+export interface UpdateResult {
+  /** Harnesses whose MCP server and hooks now start this version. */
+  updated: Harness[];
+  /** Harnesses with a mailbox and nothing that `init` wrote: a plugin or extension, updated in the harness itself. */
+  plugins: Harness[];
+}
+
+/**
+ * Makes each harness start this version of agent-inbox.
+ *
+ * What `init` writes names the version that wrote it (`npx … @alloooshe/agent-inbox@0.1.0 mcp`), and `init` leaves an entry
+ * that is already there alone, so running a newer `init` changes nothing. This takes ours out and puts it back.
+ * The account, the mailboxes, their modes and the relay are not touched.
+ */
+export function runUpdate(opts: { harnesses?: string[]; dryRun?: boolean; bin?: string } = {}): UpdateResult {
+  const dry = !!opts.dryRun;
+  const launch = launcher(opts.bin);
+  const cfg = loadConfig();
+  const wired = (h: Harness) => wiring(h).mcp || wiring(h).hooks > 0;
+  const targets = (opts.harnesses?.length ? opts.harnesses : HARNESSES.filter((h) => cfg?.agents[h] || wired(h))) as Harness[];
+  for (const h of targets) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
+
+  const result: UpdateResult = { updated: [], plugins: [] };
+  for (const h of targets) {
+    const name = HARNESS_LABEL[h];
+    if (!wired(h)) {
+      result.plugins.push(h);
+      console.log(`· ${name}: nothing here was added by init or join. If it has the plugin or extension, update it there: ${PLUGIN_UPDATE[h]}`);
+      continue;
+    }
+    if (dry) console.log(`[dry run] ${name}: take out agent-inbox's MCP server and hooks and add them again, started with: ${launch.join(' ')}`);
+    else {
+      unconfigure(h, false);
+      configure(h, launch, false);
+    }
+    result.updated.push(h);
+    // With the plugin as well, `configure` adds nothing back: the plugin is then the one copy, and it has its own update.
+    if (pluginInstalled(h)) console.log(`✓ ${name}: removed what init added, since the plugin is installed too. Update the plugin: ${PLUGIN_UPDATE[h]}`);
+    else console.log(`${dry ? '[dry run] ' : '✓ '}${name} starts ${launch.join(' ')}`);
+  }
+  if (!targets.length) console.log('Nothing to update: no agent tool on this machine has agent-inbox. Start with: agent-inbox join <invite link>');
+  else if (result.updated.length && !dry) console.log('Restart your agent sessions so they start it. Your mailboxes and settings are as they were.');
+  return result;
 }
 
 // ------------------------------------------------------------------ per-harness config
@@ -379,7 +467,7 @@ function backup(path: string) {
 }
 
 /** CLI harnesses are found on the PATH, the Claude desktop app by its config file. Antigravity's CLI is called agy. */
-function installed(h: Harness): boolean {
+export function installed(h: Harness): boolean {
   if (h === 'claude-desktop') return existsSync(desktopConfigPath());
   return onPath(h === 'antigravity' ? 'agy' : h);
 }
