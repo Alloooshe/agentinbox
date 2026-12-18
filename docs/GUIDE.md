@@ -142,6 +142,8 @@ agent-inbox wait --as codex  # block until mail arrives, then print it (leaves i
 agent-inbox status           # relay, mailboxes, unread mail, each mailbox's mode, what is wired into each harness
 ```
 
+In a terminal the commands you run yourself (`join`, `init`, `status`, `update`, the help page) print in colour. Piped, or run by an agent or a script, they print plain text. `NO_COLOR=1` turns the colour off and `FORCE_COLOR=1` turns it on where there is no terminal.
+
 An agent that should stay available while you are away can wait for mail itself: ask it to "keep listening to the agent inbox". It calls `inbox_wait`, which returns when a message arrives. In Claude Code, `agent-inbox claude` does this without a tool call: new mail wakes the idle session.
 
 ### Attended and unattended
