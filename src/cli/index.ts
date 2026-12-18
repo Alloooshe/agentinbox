@@ -285,7 +285,10 @@ async function main() {
       }
       const channel = claudePluginInstalled() ? `plugin:${CLAUDE_PLUGIN}` : 'server:agent-inbox';
       const args = ['--dangerously-load-development-channels', channel, ...process.argv.slice(3)];
-      const child = spawn('claude', args, { stdio: 'inherit', env: { ...process.env, AGENT_INBOX_CHANNEL: '1' } });
+      // The pip package names its own script in AGENT_INBOX_LAUNCHER. That is about this process: a command run inside the
+      // session, such as `npx … update`, is another install and must not take it for its own.
+      const { AGENT_INBOX_LAUNCHER: _own, ...env } = process.env;
+      const child = spawn('claude', args, { stdio: 'inherit', env: { ...env, AGENT_INBOX_CHANNEL: '1' } });
       child.on('exit', (code) => process.exit(code ?? 0));
       return;
     }
