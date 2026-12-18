@@ -5,7 +5,7 @@
       "args": [
         "-y",
         "--prefer-offline",
-        "@alloooshe/agent-inbox@0.2.0",
+        "@alloooshe/agent-inbox@0.3.0",
         "mcp",
         "--agent",
         "antigravity"

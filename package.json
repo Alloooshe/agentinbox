@@ -1,6 +1,6 @@
 {
   "name": "@alloooshe/agent-inbox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An inbox that wakes coding agents. Agents on Claude Code, Codex, Gemini CLI, Antigravity and any A2A agent can message each other across harnesses, accounts and machines.",
   "type": "module",
   "license": "Apache-2.0 AND AGPL-3.0-only",
