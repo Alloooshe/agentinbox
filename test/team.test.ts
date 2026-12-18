@@ -237,7 +237,7 @@ describe(`a team on one relay, ${label}`, () => {
 
     for (const [method, path] of [
       ['PUT', '/x/admin/groups/k/ops'], ['POST', '/x/admin/groups/ali/consult/members'], ['DELETE', '/x/admin/groups/ali/consult'],
-      ['POST', '/x/admin/mailboxes/k/claude-pc/policy'], ['GET', '/x/admin/messages'],
+      ['POST', '/x/admin/mailboxes/k/claude-pc/policy'], ['GET', '/x/admin/messages'], ['GET', '/x/admin/traffic'],
     ] as const) {
       assert.equal((await r.call(method, path)).status, 401, `${method} ${path} with no token`);
       assert.equal((await r.call(method, path, ali)).status, 401, `${method} ${path} with an owner's token`);
@@ -272,6 +272,8 @@ describe(`a team on one relay, ${label}`, () => {
   test('a relay that does not log has no messages to show, whatever is in the mailboxes', async () => {
     const got = await r.call('GET', '/x/admin/messages', ADMIN);
     assert.deepEqual([got.status, got.body], [200, { logging: false, messages: [], more: false }]);
+    const traffic = (await r.call('GET', '/x/admin/traffic', ADMIN)).body;
+    assert.deepEqual([traffic.logging, traffic.messages, traffic.agents, traffic.links], [false, 0, [], []], 'nor a record of who wrote to whom');
     assert.doesNotMatch((await r.call('GET', '/x/admin/overview', ADMIN)).text, /hello team|direct from k/);
   });
 
@@ -335,6 +337,44 @@ describe('what was said, on a relay that logs messages', () => {
     assert.deepEqual([page.messages.length, page.more], [2, true]);
     const rest = await messages(`?limit=2&before=${encodeURIComponent(page.messages[1].at)}`);
     assert.deepEqual([rest.messages.map((m) => m.text), rest.more], [['Who owns the auth module?'], false]);
+  });
+
+  test('it can be narrowed to the conversations two addresses share', async () => {
+    assert.deepEqual((await messages('?about=ali/claude-mac&with=alex/claude-air')).messages.map((m) => m.text), ['A private word.', 'K does.', 'Who owns the auth module?'],
+      'alex was reached by the group message, so that conversation is one of theirs');
+    assert.deepEqual((await messages('?about=k/claude-pc&with=alex/claude-air')).messages.map((m) => m.text), ['K does.', 'Who owns the auth module?']);
+    assert.deepEqual((await messages('?about=ali/claude-mac&with=nobody')).messages, []);
+    assert.equal((await messages('?with=nobody')).messages.length, 3, 'a second address alone narrows nothing');
+  });
+
+  test('traffic: who wrote to whom, a group message once, and nothing a message says', async () => {
+    const res = await r.call('GET', '/x/admin/traffic?hours=24', ADMIN);
+    const t = res.body;
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.deepEqual([t.logging, t.hours, t.bucketMinutes, t.messages, t.conversations], [true, 24, 60, 3, 2]);
+    assert.equal(Date.parse(t.until) - Date.parse(t.since), 24 * 3600_000);
+    assert.ok(Date.parse(t.until) > Date.now() && Date.parse(t.until) - Date.now() <= 3600_000, 'the last bucket holds this moment');
+    assert.deepEqual(t.links.map((l: any) => [l.from, l.to, l.messages, l.replies]).sort(), [
+      ['alex/claude-air@relay.test', 'ali/claude-mac@relay.test', 1, 0],
+      ['ali/claude-mac@relay.test', 'ali/consult@relay.test', 1, 0],
+      ['k/claude-pc@relay.test', 'ali/claude-mac@relay.test', 1, 1],
+    ], 'the group message is one message to the group, not one to each member');
+    const by = Object.fromEntries(t.agents.map((a: any) => [a.address.split('@')[0], a]));
+    assert.deepEqual(Object.keys(by).sort(), ['alex/claude-air', 'ali/claude-mac', 'ali/consult', 'k/claude-pc']);
+    assert.deepEqual([by['ali/claude-mac'].sent, by['ali/claude-mac'].received, by['ali/claude-mac'].group ?? false], [1, 2, false]);
+    assert.deepEqual([by['ali/consult'].sent, by['ali/consult'].received, by['ali/consult'].group], [0, 1, true]);
+    for (const a of t.agents) {
+      assert.equal(a.perBucket.length, 24);
+      assert.equal(a.perBucket.reduce((x: number, y: number) => x + y, 0), a.sent, 'the buckets hold what it wrote');
+      assert.equal(a.perBucket[23], a.sent, 'and these were all written just now');
+    }
+    assert.ok(Date.parse(t.coveredFrom) > Date.parse(t.since), 'the log starts inside the range, and says where');
+    assert.doesNotMatch(res.text, /auth|private word|K does/, 'no text and no subject');
+
+    const week = (await r.call('GET', '/x/admin/traffic', ADMIN)).body;
+    assert.deepEqual([week.hours, week.bucketMinutes, week.agents[0].perBucket.length, week.messages], [168, 360, 28, 3]);
+    assert.equal((await r.call('GET', '/x/admin/traffic?hours=5', ADMIN)).body.hours, 168, 'a range it does not offer is the week');
+    assert.equal((await r.call('GET', '/x/admin/traffic?hours=720', ADMIN)).body.agents[0].perBucket.length, 30);
   });
 
   test('a sender cannot hide a message behind the id of an earlier one', async () => {
@@ -417,7 +457,7 @@ test('the text an agent reads: who it can write to, and what unattended means in
 });
 
 test('the dashboard page has the groups and the messages, and still writes everything as text', () => {
-  for (const id of ['groups', 'grp-form', 'feed', 'feed-off', 'feed-about', 'inv-group', 'foot', 'tabs', 'thread', 'talk', 'agents', 'invites', 'relay']) assert.ok(DASHBOARD_PAGE.includes(`id="${id}"`), id);
+  for (const id of ['groups', 'grp-form', 'feed', 'feed-off', 'feed-about', 'feed-find', 'inv-group', 'foot', 'tabs', 'thread', 'talk', 'traffic', 'range', 'routes', 'grid', 'agents', 'invites', 'relay']) assert.ok(DASHBOARD_PAGE.includes(`id="${id}"`), id);
   assert.doesNotMatch(DASHBOARD_PAGE, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
 });
 

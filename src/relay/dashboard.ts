@@ -166,7 +166,7 @@ tbody + tbody tr.owner th, tbody + tbody tr.owner td { border-top: 12px solid va
 .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--hue); margin-right: 8px; flex: none; }
 
 .lede { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
-#feed-off { color: var(--ink); font-size: 16px; }
+#feed-off, #traffic-off { color: var(--ink); font-size: 16px; }
 .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; }
 .group { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .group header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center; }
@@ -242,6 +242,62 @@ button.pick[aria-current] { background: var(--surface); box-shadow: inset 2px 0 
 .tags .warn { color: var(--ink); border-style: dashed; }
 .tags .bad, .flag { color: var(--bg); background: var(--danger); border-color: transparent; font-weight: 500; }
 .wires.flat .note { margin-left: 0; width: auto; }
+.og { --hue: var(--ink); }
+.find { display: grid; gap: 4px; color: var(--muted); margin-bottom: 16px; }
+.find input { width: 100%; }
+.with { font-size: 14px; margin: -8px 0 16px; }
+.turns { display: inline-flex; gap: 2px; align-items: center; }
+.turns i { width: 4px; height: 12px; border-radius: 1px; background: var(--hue); }
+.turns b { font-weight: 400; color: var(--muted); margin-left: 2px; line-height: 1; }
+.gap { padding: 24px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
+.gap span { position: relative; background: var(--bg); padding: 0 12px; }
+
+/* Traffic: one range for everything below it, then who writes to whom as bands between two columns, then when, as a grid of squares. */
+.scope { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 8px; }
+.scope p { max-width: none; flex: 1 1 320px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: var(--r-md); }
+.seg button { height: 34px; padding: 0 14px; border: 0; background: none; color: var(--muted); }
+.seg button:hover, .seg button:active { transform: none; background: none; color: var(--ink); }
+.seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover { background: var(--ink); color: var(--bg); }
+.scope-note { font-size: 14px; max-width: none; min-height: 21px; margin-bottom: 32px; }
+.plot-head { display: grid; gap: 8px; margin-bottom: 16px; }
+.plot-head p { font-size: 14px; }
+#traffic-body { transition: opacity var(--m-out) var(--ease); }
+#traffic-body.wait { opacity: .45; }
+.routes svg:focus-visible, .squares svg:focus-visible { outline-offset: 6px; }
+.band { fill: var(--hue); fill-opacity: .3; stroke: transparent; stroke-width: 6; cursor: pointer; transition: fill-opacity var(--m-out) var(--ease); }
+.routes.pick .band { fill-opacity: .06; }
+.routes.pick .band.on { fill-opacity: .78; }
+.band.fresh { animation: fresh 1.6s var(--ease); }
+@keyframes fresh { 25% { fill-opacity: .95; } }
+.node { fill: var(--hue); }
+.mote { fill: var(--hue); stroke: var(--bg); stroke-width: 2; pointer-events: none; }
+.rl { font: 13px var(--font); fill: var(--ink); transition: opacity var(--m-out) var(--ease); }
+.rl.go { cursor: pointer; }
+.rl .by, .rl .n { fill: var(--muted); }
+.rl .n { font-variant-numeric: tabular-nums; }
+.routes.pick .rl { opacity: .4; }
+.routes.pick .rl.on { opacity: 1; }
+.cell { fill: var(--ink); }
+.cell.h0 { fill: var(--surface); }
+.cell.h1 { fill-opacity: .2; }
+.cell.h2 { fill-opacity: .42; }
+.cell.h3 { fill-opacity: .66; }
+.cell.h4 { fill-opacity: .92; }
+.cursor { fill: none; stroke: var(--action); stroke-width: 2; pointer-events: none; }
+.tip span { display: block; }
+.key .scale { gap: 2px; margin: 0 8px; }
+.scale i { width: 16px; height: 10px; border-radius: 2px; background: var(--ink); }
+.scale .h1 { opacity: .2; }
+.scale .h2 { opacity: .42; }
+.scale .h3 { opacity: .66; }
+.scale .h4 { opacity: .92; }
+.chart + .key { margin: 12px 0 0; }
+.rlist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.rlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.rlist button { justify-self: start; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
+.rlist .len { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--hue); width: var(--w); }
+.rlist + .quiet { font-size: 14px; margin-top: 8px; }
 
 .view > section > .quiet { margin: 8px 0 16px; font-size: 14px; }
 .view.narrow { max-width: 640px; }
@@ -306,6 +362,9 @@ dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .lanes, .rail, .wire { display: none; }
   .note { margin-left: 0; width: auto; min-width: 0; }
 }
+@media (max-width: 480px) {
+  .tabs a { padding: 0 6px; font-size: 14px; }
+}
 @media (max-width: 720px) {
   .wrap { padding-bottom: 48px; }
   .top { gap: 16px; margin-bottom: 24px; }
@@ -313,6 +372,7 @@ dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .stamp .date { display: none; }
   .stamp .time { transform: translateY(10px); }
   .tabs a { padding: 0 8px; }
+  .seg button { padding: 0 12px; }
   .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bar { gap: 8px 12px; }
   .tools button { height: 36px; padding: 0 12px; }
@@ -344,8 +404,12 @@ const JS = String.raw`
   var state = null, lastOk = null, skew = 0, drawn = {}, find = '', pending = null, sayTimer = 0;
   var plot = null, active = -1;
   // boxes: every mailbox by owner/name. feed: the logged messages, for one mailbox or group when about is set.
-  var boxes = {}, feed = null, about = '', feedLimit = 200, opened = {}, chosen = '';
-  var VIEWS = ['talk', 'agents', 'invites', 'relay'], showing = '';
+  // withWho narrows the conversations of about to those a second address is in too. findTalk is what is typed to find one.
+  var boxes = {}, feed = null, about = '', withWho = '', findTalk = '', feedLimit = 200, opened = {}, chosen = '';
+  // traffic: who wrote to whom over the chosen range. before: the counts of the last drawing, to see what is new. geo and cells: what is drawn.
+  var traffic = null, range = 168, before = null, geo = null, cells = null;
+  var RANGES = { 24: '24 hours', 168: '7 days', 720: '30 days' };
+  var VIEWS = ['talk', 'traffic', 'agents', 'invites', 'relay'], showing = '';
   var $ = function (id) { return document.getElementById(id); };
 
   // ---- building the page: text only, never markup
@@ -373,6 +437,8 @@ const JS = String.raw`
   var full = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   var utcShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   var utcLong = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  var weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric' });
+  var dayClock = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   function num(n) { return Number(n).toLocaleString('en'); }
   function count(n, one, many) { return num(n) + ' ' + (n === 1 ? one : many || one + 's'); }
   function lasted(iso) {
@@ -387,6 +453,12 @@ const JS = String.raw`
     if (sec < 90) return 'just now';
     if (sec > 14 * 86400) return dayFmt.format(new Date(iso));
     return lasted(iso) + ' ago';
+  }
+  function later(ms) {
+    var min = ms / 60000;
+    if (min < 90) return Math.max(1, Math.round(min)) + ' min later';
+    if (min < 36 * 60) return Math.round(min / 60) + ' h later';
+    return Math.round(min / 1440) + ' days later';
   }
   function size(bytes) {
     return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
@@ -416,11 +488,13 @@ const JS = String.raw`
       token = '';
       try { sessionStorage.removeItem(KEY); } catch (e) {}
     }
-    state = null; drawn = {}; plot = null; boxes = {}; feed = null; about = ''; feedLimit = 60; opened = {};
+    state = null; drawn = {}; plot = null; boxes = {}; feed = null; about = ''; withWho = ''; findTalk = ''; feedLimit = 200; opened = {};
+    traffic = null; before = null; geo = null; cells = null;
     // Leave nothing of the relay on a locked screen.
     var bodies = $('boxes').querySelectorAll('tbody'), i;
     for (i = 0; i < bodies.length; i++) bodies[i].remove();
-    ['chart', 'chart-rows', 'inv-list', 'facts', 'groups', 'feed'].forEach(function (id) { clear($(id)); });
+    ['chart', 'chart-rows', 'inv-list', 'facts', 'groups', 'feed', 'thread', 'routes', 'routes-key', 'routes-rows', 'grid', 'grid-key', 'agents-rows'].forEach(function (id) { clear($(id)); });
+    $('traffic-line').textContent = ''; $('traffic-note').textContent = ''; $('feed-find').value = '';
     ['grp-owner', 'inv-group', 'feed-about'].forEach(function (id) { clear($(id)); });
     $('inv-cmd').value = ''; $('inv-new').hidden = true;
     $('host').textContent = ''; $('summary').textContent = '';
@@ -439,6 +513,7 @@ const JS = String.raw`
       $('lock').hidden = true; $('app').hidden = false;
       $('stale').textContent = '';
       render(how !== 'auto');
+      if (showing === 'traffic') loadTraffic();
       return loadFeed();
     }, function (err) {
       if (err.status === 401) {
@@ -453,9 +528,10 @@ const JS = String.raw`
   /** What the agents sent. Asked for only on a relay that logs messages: any other has nothing to show. */
   function loadFeed() {
     if (!state || !state.relay.logsMessages) { feed = null; part('feed', [false], drawFeed); return null; }
-    return api('GET', '/messages?limit=' + feedLimit + (about ? '&about=' + encodeURIComponent(about) : '')).then(function (data) {
+    var narrow = about ? '&about=' + encodeURIComponent(about) + (withWho ? '&with=' + encodeURIComponent(withWho) : '') : '';
+    return api('GET', '/messages?limit=' + feedLimit + narrow).then(function (data) {
       feed = data;
-      part('feed', [data, about, Math.floor(Date.now() / 60000)], drawFeed);
+      part('feed', [data, about, withWho, findTalk, Math.floor(Date.now() / 60000)], drawFeed);
     }, function (err) {
       if (err.status === 401) return showLock('The relay stopped accepting the token. Enter it again.', true);
     });
@@ -759,6 +835,7 @@ const JS = String.raw`
       else a.removeAttribute('aria-current');
     });
     if (want === 'relay' && state && $('chart').clientWidth) part('chart', [state.perDay, $('chart').clientWidth], drawChart);
+    if (want === 'traffic') showTraffic();
     placeTab();
   }
 
@@ -771,8 +848,9 @@ const JS = String.raw`
     requestAnimationFrame(function () { tabs.classList.add('ready'); });
   }
 
-  function showAbout(key) {
+  function showAbout(key, other) {
     about = key;
+    withWho = other || '';
     feedLimit = 200;
     chosen = '';
     $('feed-about').value = key;
@@ -785,11 +863,15 @@ const JS = String.raw`
    * A colour for each owner, so one person's agents read as one hand across the page. Owners take the colours in
    * the order they joined, so a newcomer never repaints the others; there are five, and later owners are grey.
    */
-  function hue(address) {
+  function ownerRank(address) {
     var owner = bare(address).split('/')[0], at = -1;
     state.owners.slice().sort(function (a, b) {
       return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.name < b.name ? -1 : 1;
     }).forEach(function (o, i) { if (o.name === owner) at = i; });
+    return at;
+  }
+  function hue(address) {
+    var at = ownerRank(address);
     return at >= 0 && at < 5 ? 'o' + at : 'ox';
   }
 
@@ -807,19 +889,31 @@ const JS = String.raw`
       by[key].messages.unshift(m);
     });
     list.forEach(function (t) {
+      // A lane for each agent that wrote or was written to by name, and one for a group: its members are not drawn one by one.
+      var lanes = [], halls = [];
+      var lane = function (list, a) { if (a && list.indexOf(a) < 0) list.push(a); };
       t.messages.forEach(function (m) {
         [m.from].concat(m.to).forEach(function (a) { if (a && t.people.indexOf(a) < 0) t.people.push(a); });
+        lane(lanes, m.from);
+        if (m.via) lane(halls, m.via);
+        else m.to.forEach(function (a) { lane(lanes, a); });
         if (!t.title && m.subject) t.title = m.subject;
         if (!t.group && m.via) t.group = bare(m.via);
         if ((m.notes || []).some(function (n) { return n.tone === 'bad'; })) t.flagged = true;
       });
       t.title = t.title || firstLine(t.messages[0].text);
+      t.lanes = lanes.concat(halls);
+      t.halls = halls;
     });
     return list;
   }
 
   function threadRow(t) {
     var first = t.messages[0];
+    // Who spoke, in order: one stroke for each message, in its owner's colour.
+    var turns = h('span', { class: 'turns', 'aria-hidden': 'true' });
+    t.messages.slice(0, 24).forEach(function (m) { turns.appendChild(h('i', { class: hue(m.from) })); });
+    if (t.messages.length > 24) turns.appendChild(h('b', { text: '+' }));
     var pick = h('button', { type: 'button', class: 'pick', 'aria-current': t.key === chosen ? 'true' : null },
       h('span', { class: 'title', text: t.title }),
       h('span', { class: 'route' },
@@ -828,6 +922,7 @@ const JS = String.raw`
         h('span', { class: 'quiet', text: ' to ' + (t.group || first.to.map(bare).join(', ')) })),
       h('span', { class: 'tail' },
         h('span', { class: 'quiet', text: count(t.messages.length, 'message') }),
+        turns,
         t.flagged ? h('span', { class: 'flag', text: 'Flagged' }) : null,
         h('time', { class: 'quiet', datetime: t.last, title: full.format(new Date(t.last)), text: ago(t.last) })));
     pick.addEventListener('click', function () {
@@ -842,33 +937,39 @@ const JS = String.raw`
   /**
    * One conversation as a wire chart: a lane for each agent in it, and each message a wire from the lane of the
    * agent that sent it to the lanes it reached, with what it said beneath. A reply's wire is dashed.
-   * With one agent, or more than six, there are no lanes and the messages are a plain list.
+   * A group has one lane, on the right, however many members it has. With one lane, or more than six, the messages are a plain list.
    */
   function drawThread(t) {
-    var pane = $('thread'), n = t.people.length, lanes = n >= 2 && n <= 6, first = t.messages[0];
-    var x = function (a) { return (t.people.indexOf(a) + 0.5) / n * 100; };
+    var pane = $('thread'), n = t.lanes.length, lanes = n >= 2 && n <= 6, first = t.messages[0], last = t.messages[t.messages.length - 1];
+    var x = function (a) { return (t.lanes.indexOf(a) + 0.5) / n * 100; };
+    var took = new Date(last.at) - new Date(first.at);
     clear(pane);
     pane.appendChild(h('div', { class: 'thread-head' },
       h('h3', { text: t.title }),
-      h('p', { class: 'quiet', text: count(t.messages.length, 'message') + ' between ' + count(n, 'agent') +
-        (t.group ? ' in the group ' + t.group : '') + '. Started ' + full.format(new Date(first.at)) + '.' })));
+      h('p', { class: 'quiet', text: count(t.messages.length, 'message') + ' between ' + count(t.people.length, 'agent') +
+        (t.group ? ' in the group ' + t.group : '') + '. Started ' + full.format(new Date(first.at)) +
+        (took >= 60000 ? ', and the last one came ' + later(took) + '.' : '.') })));
     var board = h('div', { class: lanes ? 'wires' : 'wires flat' });
     if (lanes) {
       var heads = h('div', { class: 'lanes' });
-      t.people.forEach(function (a) {
-        var key = bare(a), b = boxes[key], slash = key.indexOf('/');
+      t.lanes.forEach(function (a) {
+        var key = bare(a), b = boxes[key], slash = key.indexOf('/'), hall = t.halls.indexOf(a) >= 0, members = 0;
+        (state.groups || []).forEach(function (g) { if (g.key === key) members = g.members.length; });
         var rail = h('i', { class: 'rail', 'aria-hidden': 'true' });
         rail.style.setProperty('--x', x(a) + '%');
         board.appendChild(rail);
-        heads.appendChild(h('div', { class: 'lane ' + hue(a), title: seen(b) },
-          h('span', { class: 'name' }, spot(b), key.slice(slash + 1)),
-          h('span', { class: 'quiet', text: key.slice(0, Math.max(0, slash)) + (b ? ', ' + b.harness : '') })));
+        heads.appendChild(h('div', { class: 'lane ' + (hall ? 'og' : hue(a)), title: hall ? 'A group: one message reaches every member' : seen(b) },
+          h('span', { class: 'name' }, hall ? null : spot(b), key.slice(slash + 1)),
+          h('span', { class: 'quiet', text: key.slice(0, Math.max(0, slash)) + (hall ? ', group' + (members ? ' of ' + members : '') : b ? ', ' + b.harness : '') })));
       });
       board.appendChild(heads);
     }
     var list = h('ol', { class: 'msgs' });
-    t.messages.forEach(function (m) {
+    t.messages.forEach(function (m, at) {
       var id = m.id || m.at + m.from, long = m.text.length > 700 || m.text.split('\n').length > 9;
+      // A pause of half an hour or more is said, so a fast exchange and a slow one do not look alike.
+      var pause = at ? new Date(m.at) - new Date(t.messages[at - 1].at) : 0;
+      if (pause >= 30 * 60000) list.appendChild(h('li', { class: 'gap' }, h('span', { text: later(pause) })));
       var body = h('p', { class: long && !opened[id] ? 'body cut' : 'body', text: m.text });
       var more = long ? h('button', { class: 'text', type: 'button', text: opened[id] ? 'Show less' : 'Show all of it' }) : null;
       if (more) more.addEventListener('click', function () {
@@ -878,7 +979,8 @@ const JS = String.raw`
       });
       var item = h('li', { class: 'm ' + hue(m.from) + (m.reply ? ' reply' : '') });
       if (lanes) {
-        var from = x(m.from), ends = m.to.map(x).concat([from]);
+        var reached = m.via ? [m.via] : m.to;
+        var from = x(m.from), ends = reached.map(x).concat([from]);
         var lo = Math.min.apply(null, ends), hi = Math.max.apply(null, ends);
         var wire = h('div', { class: 'wire', 'aria-hidden': 'true' }), run = h('i', { class: 'run' }), src = h('i', { class: 'src' });
         run.style.setProperty('--a', lo + '%');
@@ -886,7 +988,7 @@ const JS = String.raw`
         src.style.setProperty('--x', from + '%');
         wire.appendChild(run);
         wire.appendChild(src);
-        m.to.forEach(function (a) {
+        reached.forEach(function (a) {
           var end = h('i', { class: x(a) < from ? 'end left' : 'end right' });
           end.style.setProperty('--x', x(a) + '%');
           wire.appendChild(end);
@@ -907,7 +1009,7 @@ const JS = String.raw`
           h('time', { class: 'quiet', datetime: m.at, title: full.format(new Date(m.at)), text: ago(m.at) })),
         m.subject && m.subject !== t.title ? h('p', { class: 'subject', text: m.subject }) : null,
         body, more, tags);
-      note.style.setProperty('--from', lanes ? String(t.people.indexOf(m.from) / (n - 1)) : '0');
+      note.style.setProperty('--from', lanes ? String(t.lanes.indexOf(m.from) / (n - 1)) : '0');
       item.appendChild(note);
       list.appendChild(item);
     });
@@ -931,16 +1033,436 @@ const JS = String.raw`
     }
     // The list it filters holds the filter, so that stays on the page when it matches nothing.
     $('talk-pane').hidden = false;
+    clear($('feed-with'));
+    $('feed-with').hidden = !withWho;
+    if (withWho) {
+      $('feed-with').appendChild(h('span', { text: 'Only the conversations ' + withWho + ' is in too. ' }));
+      $('feed-with').appendChild(h('button', { class: 'text', type: 'button', text: 'Show all of ' + about, on: { click: function () { showAbout(about); } } }));
+    }
     if (!feed.messages.length) {
-      $('thread').appendChild(h('p', { class: 'empty', text: 'Nothing logged to or from ' + about + ' yet. Pick Everyone to see the rest.' }));
+      $('thread').appendChild(h('p', { class: 'empty', text: withWho
+        ? 'Nothing logged between ' + about + ' and ' + withWho + ' yet.'
+        : 'Nothing logged to or from ' + about + ' yet. Pick Everyone to see the rest.' }));
       return;
     }
-    var list = conversations(), open = null;
+    var q = findTalk.trim().toLowerCase();
+    var list = conversations().filter(function (t) {
+      return !q || t.title.toLowerCase().indexOf(q) >= 0 || t.messages.some(function (m) {
+        return (bare(m.from) + ' ' + (m.via ? bare(m.via) : '') + ' ' + m.to.map(bare).join(' ') + ' ' + (m.subject || '') + ' ' + m.text).toLowerCase().indexOf(q) >= 0;
+      });
+    }), open = null;
+    if (!list.length) {
+      $('thread').appendChild(h('p', { class: 'empty', text: 'No conversation here says “' + findTalk.trim() + '”. The newest ' + count(feed.messages.length, 'message') + ' were searched.' }));
+      return;
+    }
     list.forEach(function (t) { if (t.key === chosen) open = t; });
     if (!open) { open = list[0]; chosen = open.key; }
     list.forEach(function (t) { $('feed').appendChild(threadRow(t)); });
     drawThread(open);
     $('feed-more').hidden = !feed.more || feedLimit >= 500;
+  }
+
+  // ---- traffic: who writes to whom, and when
+
+  /** Asked for only on a relay that logs messages: no other keeps a record of who wrote to whom. */
+  function loadTraffic() {
+    if (!state || !state.relay.logsMessages) { traffic = null; showTraffic(); return null; }
+    var asked = range;
+    return api('GET', '/traffic?hours=' + asked).then(function (data) {
+      if (asked !== range) return;
+      traffic = data;
+      showTraffic();
+    }, function (err) {
+      if (err.status === 401) return showLock('The relay stopped accepting the token. Enter it again.', true);
+      $('traffic-body').classList.remove('wait');
+    });
+  }
+
+  function pressRange() {
+    Array.prototype.forEach.call($('range').querySelectorAll('button'), function (b) {
+      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-hours')) === range));
+    });
+  }
+
+  /** The drawings are measured, and a part of the page that is not showing has no width: they are made when it shows. */
+  function showTraffic() {
+    if (showing !== 'traffic' || !state) return;
+    var on = !!state.relay.logsMessages;
+    $('traffic-off').hidden = on;
+    $('traffic-on').hidden = !on;
+    pressRange();
+    if (!on || !traffic || traffic.hours !== range) return;
+    part('traffic', [traffic.since, traffic.coveredFrom, traffic.conversations, traffic.links, traffic.agents, $('routes').clientWidth,
+      state.owners.map(function (o) { return o.name; }), (state.groups || []).map(function (g) { return g.key + g.members.length; })], drawTraffic);
+    $('traffic-body').classList.remove('wait');
+  }
+
+  function nameOf(a) { return a.other ? count(a.other, 'other agent') : bare(a.address); }
+  function tint(a) { return a.other ? 'ox' : a.group ? 'og' : hue(a.address); }
+  function clip(text, room) { return text.length > room ? text.slice(0, Math.max(4, room - 1)) + '…' : text; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  /** Groups first, then each owner's agents together in the order the owners joined, the busiest of each first. */
+  function ranked(list, amount) {
+    return list.slice().sort(function (a, b) {
+      if (!a.group !== !b.group) return a.group ? -1 : 1;
+      var ra = a.group ? 0 : ownerRank(a.address), rb = b.group ? 0 : ownerRank(b.address);
+      if (ra !== rb) return (ra < 0 ? 1e6 : ra) - (rb < 0 ? 1e6 : rb);
+      return b[amount] - a[amount] || (a.address < b.address ? -1 : 1);
+    });
+  }
+
+  /** At most twelve rows: past that, the quietest become one row, so a busy relay still fits a screen. */
+  function fold(list, amount) {
+    if (list.length <= 12) return list;
+    var keep = list.slice().sort(function (a, b) { return b[amount] - a[amount]; }).slice(0, 11);
+    var rest = { other: 0, address: '', sent: 0, received: 0, perBucket: [] };
+    var out = list.filter(function (a) {
+      if (keep.indexOf(a) >= 0) return true;
+      rest.other++; rest.sent += a.sent; rest.received += a.received;
+      a.perBucket.forEach(function (v, j) { rest.perBucket[j] = (rest.perBucket[j] || 0) + v; });
+      return false;
+    });
+    out.push(rest);
+    return out;
+  }
+
+  function placeTip(tip, x, y, W) {
+    tip.hidden = false;
+    var half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half, Math.min(W - half, x)) + 'px';
+    tip.style.top = Math.max(tip.offsetHeight, y) + 'px';
+  }
+
+  function drawTraffic() {
+    var t = traffic, groupsN = 0, agentsN = 0, line;
+    t.agents.forEach(function (a) { if (a.group) groupsN++; else agentsN++; });
+    if (!t.messages) line = 'No mail was logged in the last ' + RANGES[t.hours] + '.' + (t.hours < 720 ? ' Try a longer range.' : '');
+    else {
+      var top = t.links[0];
+      line = count(t.messages, 'message') + ' in ' + count(t.conversations, 'conversation') + ' over the last ' + RANGES[t.hours] +
+        ', between ' + count(agentsN, 'agent') + (groupsN ? ' and ' + count(groupsN, 'group') : '') + '.' +
+        (t.links.length > 1 ? ' The busiest route is ' + bare(top.from) + ' to ' + bare(top.to) + ', with ' + count(top.messages, 'message') + '.' : '');
+    }
+    $('traffic-line').textContent = line;
+    $('traffic-note').textContent = t.coveredFrom ? 'The message log starts on ' + full.format(new Date(t.coveredFrom)) + ', so nothing earlier is counted.' : '';
+    $('traffic-body').hidden = !t.messages;
+    geo = null; cells = null;
+    if (!t.messages) { before = { hours: t.hours, links: {} }; return; }
+
+    var senders = fold(ranked(t.agents.filter(function (a) { return a.sent > 0 && !a.group; }), 'sent'), 'sent');
+    var takers = fold(ranked(t.agents.filter(function (a) { return a.received > 0; }), 'received'), 'received');
+    // Both drawings keep their names in a column of one width, as wide as the longest name needs, so the two line up.
+    var W = $('routes').clientWidth, longest = 0;
+    senders.concat(takers).forEach(function (a) { longest = Math.max(longest, nameOf(a).length + String(a.sent + a.received).length + (a.group ? 14 : 2)); });
+    var LW = Math.round(Math.max(120, Math.min(W * 0.27, longest * 7 + 24)));
+    drawRoutes(t, senders, takers, LW);
+    drawGrid(t, senders, LW);
+    drawTrafficRows(t);
+
+    // Mail that went over a route since the last look travels along it once.
+    var now = {}, moved = [];
+    t.links.forEach(function (l) {
+      var key = l.from + ' ' + l.to;
+      now[key] = l.messages;
+      if (before && before.hours === t.hours && l.messages > (before.links[key] || 0) && geo) {
+        var band = geo.find(l);
+        if (band && moved.indexOf(band) < 0) moved.push(band);
+      }
+    });
+    before = { hours: t.hours, links: now };
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) moved.forEach(travel);
+  }
+
+  function travel(band) {
+    band.el.classList.remove('fresh');
+    void band.el.getBoundingClientRect();
+    band.el.classList.add('fresh');
+    var move = s('animateMotion', { dur: '1.3s', begin: 'indefinite', fill: 'freeze', path: band.mid, calcMode: 'spline', keyTimes: '0;1', keySplines: '.4 0 .2 1' });
+    var mote = s('circle', { class: 'mote ' + tint(band.from.a), r: '4.5', cx: '0', cy: '0' }, move);
+    geo.root.appendChild(mote);
+    if (move.beginElement) move.beginElement();
+    setTimeout(function () { if (mote.parentNode) mote.parentNode.removeChild(mote); }, 1500);
+  }
+
+  /**
+   * Who wrote to whom, as bands between two columns: on the left the agents that wrote, on the right who they wrote to.
+   * A band is as wide as its messages are many, and wears the colour of the owner of the agent that wrote.
+   * On a narrow screen there is no room for two columns of names, and the routes are a list, the busiest first.
+   */
+  function drawRoutes(t, senders, takers, LW) {
+    var box = $('routes'), W = box.clientWidth, key = $('routes-key');
+    clear(box);
+    clear(key);
+    box.classList.remove('pick');
+    var owners = [], halls = false, late = false;
+    senders.forEach(function (a) {
+      var owner = bare(a.address).split('/')[0];
+      if (a.other || tint(a) === 'ox') late = true;
+      else if (owners.indexOf(owner) < 0) owners.push(owner);
+    });
+    takers.forEach(function (a) { if (a.group) halls = true; });
+    owners.forEach(function (o) { key.appendChild(h('span', null, h('i', { class: 'swatch ' + hue(o + '/'), 'aria-hidden': 'true' }), o)); });
+    if (late) key.appendChild(h('span', null, h('i', { class: 'swatch ox', 'aria-hidden': 'true' }), 'Everyone else'));
+    if (W < 560) return drawRouteList(t, box);
+    if (halls) key.appendChild(h('span', null, h('i', { class: 'swatch og', 'aria-hidden': 'true' }), 'A group'));
+
+    var BW = 8, T = 30, MIN = 22, GAP = 6;
+    var shell = function (list) {
+      var by = {};
+      return { by: by, nodes: list.map(function (a) { return (by[a.address] = { a: a, sum: 0, at: 0, y: 0, h: 0 }); }) };
+    };
+    var left = shell(senders), right = shell(takers), bands = [], known = {}, total = 0;
+    var ends = function (l) { return [left.by[l.from] || left.by[''], right.by[l.to] || right.by['']]; };
+    t.links.forEach(function (l) {
+      var e = ends(l);
+      if (!e[0] || !e[1]) return;
+      var id = e[0].a.address + ' ' + e[1].a.address, b = known[id];
+      if (!b) { b = known[id] = { from: e[0], to: e[1], messages: 0, replies: 0, lastAt: '' }; bands.push(b); }
+      b.messages += l.messages; b.replies += l.replies;
+      if (l.lastAt > b.lastAt) b.lastAt = l.lastAt;
+      e[0].sum += l.messages; e[1].sum += l.messages; total += l.messages;
+    });
+    // One scale for both columns, so a band keeps its width from end to end unless a small box had to be made tall enough to label.
+    var k = Math.max(0.5, Math.min(14, 280 / Math.max(1, total)));
+    var place = function (side) {
+      var y = T, kin = null;
+      side.nodes.forEach(function (n) {
+        var mine = n.a.other ? '*' : n.a.group ? '#' : bare(n.a.address).split('/')[0];
+        if (kin !== null) y += mine === kin ? GAP : GAP * 3;
+        kin = mine;
+        n.y = y; n.h = Math.max(MIN, n.sum * k);
+        y += n.h;
+      });
+      return y;
+    };
+    var H = Math.max(place(left), place(right)) + 8;
+    bands.slice().sort(function (p, q) { return p.to.y - q.to.y; }).forEach(function (b) {
+      var w = b.messages * b.from.h / b.from.sum;
+      b.sy = b.from.y + b.from.at; b.sw = Math.max(1.5, w); b.from.at += w;
+    });
+    bands.slice().sort(function (p, q) { return p.from.y - q.from.y; }).forEach(function (b) {
+      var w = b.messages * b.to.h / b.to.sum;
+      b.ty = b.to.y + b.to.at; b.tw = Math.max(1.5, w); b.to.at += w;
+    });
+    var x0 = LW + BW, x1 = W - LW - BW, mx = (x0 + x1) / 2;
+    var curve = function (ya, yb) { return 'C' + mx + ',' + r1(ya) + ' ' + mx + ',' + r1(yb) + ' '; };
+
+    var root = s('svg', {
+      width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, tabindex: '0', role: 'group',
+      'aria-label': 'Who wrote to whom over the last ' + RANGES[t.hours] + '. Up and down arrow keys read one route at a time, and Enter opens its conversations.'
+    });
+    var tip = h('div', { class: 'tip', hidden: '' });
+    root.appendChild(s('text', { class: 'tick', x: LW - 10, y: 14, 'text-anchor': 'end', text: 'Wrote' }));
+    root.appendChild(s('text', { class: 'tick', x: W - LW + 10, y: 14, text: 'Was written to' }));
+
+    var lit = function (list, nodes) {
+      box.classList.toggle('pick', !!list);
+      bands.forEach(function (b) { b.el.setAttribute('class', 'band ' + tint(b.from.a) + (list && list.indexOf(b) >= 0 ? ' on' : '')); });
+      left.nodes.concat(right.nodes).forEach(function (n) { n.label.classList.toggle('on', !!nodes && nodes.indexOf(n) >= 0); });
+      if (!list) tip.hidden = true;
+    };
+    var tell = function (strong, lines, x, y) {
+      clear(tip);
+      tip.appendChild(h('strong', { text: strong }));
+      lines.forEach(function (text) { tip.appendChild(h('span', { text: text })); });
+      placeTip(tip, x, y, W);
+    };
+    var where = function (e) { var r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top - 14]; };
+    var open = function (b) { if (!b.from.a.other && !b.to.a.other) showAbout(bare(b.from.a.address), bare(b.to.a.address)); };
+    var show = function (b, x, y) {
+      lit([b], [b.from, b.to]);
+      tell(count(b.messages, 'message'), [nameOf(b.from.a) + ' to ' + nameOf(b.to.a),
+        (b.replies ? count(b.replies, 'reply', 'replies') + ', the last ' : 'The last ') + ago(b.lastAt)], x, y);
+    };
+
+    // The wide ones first, so a thin band lies on top where the pointer can reach it.
+    bands.slice().sort(function (p, q) { return q.messages - p.messages; }).forEach(function (b) {
+      b.mid = 'M' + x0 + ',' + r1(b.sy + b.sw / 2) + curve(b.sy + b.sw / 2, b.ty + b.tw / 2) + x1 + ',' + r1(b.ty + b.tw / 2);
+      b.el = s('path', {
+        class: 'band ' + tint(b.from.a),
+        d: 'M' + x0 + ',' + r1(b.sy) + curve(b.sy, b.ty) + x1 + ',' + r1(b.ty) + 'L' + x1 + ',' + r1(b.ty + b.tw) +
+          curve(b.ty + b.tw, b.sy + b.sw) + x0 + ',' + r1(b.sy + b.sw) + 'Z',
+        on: {
+          pointerenter: function (e) { var at = where(e); show(b, at[0], at[1]); },
+          pointermove: function (e) { var at = where(e); placeTip(tip, at[0], at[1], W); },
+          pointerleave: function () { lit(null); },
+          click: function () { open(b); }
+        }
+      });
+      root.appendChild(b.el);
+    });
+
+    var label = function (n, sent) {
+      var a = n.a, name = nameOf(a), slash = a.other ? -1 : name.indexOf('/'), members = 0;
+      (state.groups || []).forEach(function (g) { if (g.key === name) members = g.members.length; });
+      var tail = ' ' + num(n.sum) + (a.group ? ', group' + (members ? ' of ' + members : '') : '');
+      var shown = clip(name, Math.floor((LW - 14) / 7) - tail.length), whole = shown === name;
+      root.appendChild(s('rect', { class: 'node ' + tint(a), x: sent ? LW : W - LW - BW, y: r1(n.y), width: BW, height: r1(n.h), rx: 2 }));
+      var mine = bands.filter(function (b) { return (sent ? b.from : b.to) === n; });
+      n.label = s('text', {
+        class: a.other ? 'rl' : 'rl go', x: sent ? LW - 10 : W - LW + 10, y: r1(n.y + n.h / 2 + 4.5), 'text-anchor': sent ? 'end' : 'start',
+        on: {
+          pointerenter: function (e) {
+            var at = where(e), others = mine.map(function (b) { return sent ? b.to : b.from; });
+            lit(mine, others.concat([n]));
+            tell(count(n.sum, 'message') + (sent ? ' written' : ' received'), [name, (sent ? 'To ' : 'From ') + count(mine.length, 'address', 'addresses')], at[0], at[1]);
+          },
+          pointerleave: function () { lit(null); },
+          click: function () { if (!a.other) showAbout(name); }
+        }
+      },
+        s('title', { text: name + (a.other ? '' : '. Select to read its conversations.') }),
+        whole && slash > 0 ? s('tspan', { class: 'by', text: name.slice(0, slash + 1) }) : null,
+        s('tspan', { text: whole && slash > 0 ? name.slice(slash + 1) : shown }),
+        s('tspan', { class: 'n', text: tail }));
+      root.appendChild(n.label);
+    };
+    left.nodes.forEach(function (n) { label(n, true); });
+    right.nodes.forEach(function (n) { label(n, false); });
+
+    // The keyboard walks the routes from the top of the left column down.
+    var walk = bands.slice().sort(function (p, q) { return p.from.y - q.from.y || p.to.y - q.to.y; }), at = -1;
+    var step = function (to) {
+      at = Math.max(0, Math.min(walk.length - 1, to));
+      var b = walk[at];
+      show(b, mx, (b.sy + b.ty) / 2);
+      $('routes-live').textContent = nameOf(b.from.a) + ' to ' + nameOf(b.to.a) + ': ' + count(b.messages, 'message') +
+        (b.replies ? ', ' + count(b.replies, 'reply', 'replies') : '') + '. ' + (at + 1) + ' of ' + walk.length + '.';
+    };
+    root.addEventListener('focus', function () { if (root.matches(':focus-visible')) step(at < 0 ? 0 : at); });
+    root.addEventListener('blur', function () { lit(null); });
+    root.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && at >= 0) { e.preventDefault(); return open(walk[at]); }
+      var to = e.key === 'ArrowUp' ? at - 1 : e.key === 'ArrowDown' ? at + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? walk.length - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      step(to);
+    });
+
+    box.appendChild(root);
+    box.appendChild(tip);
+    geo = { root: root, find: function (l) { var e = ends(l), found = null; bands.forEach(function (b) { if (b.from === e[0] && b.to === e[1]) found = b; }); return found; } };
+  }
+
+  function drawRouteList(t, box) {
+    var list = h('ol', { class: 'rlist' }), most = t.links[0].messages;
+    t.links.slice(0, 12).forEach(function (l) {
+      var bar = h('i', { class: 'len ' + hue(l.from), 'aria-hidden': 'true' });
+      bar.style.setProperty('--w', Math.max(1, Math.round(100 * l.messages / most)) + '%');
+      list.appendChild(h('li', null,
+        h('button', { class: 'text', type: 'button', text: bare(l.from) + ' to ' + bare(l.to), on: { click: function () { showAbout(bare(l.from), bare(l.to)); } } }),
+        h('span', { class: 'num', text: num(l.messages) }),
+        bar));
+    });
+    box.appendChild(list);
+    if (t.links.length > 12) box.appendChild(h('p', { class: 'quiet', text: 'And ' + count(t.links.length - 12, 'quieter route') + ', in the numbers below.' }));
+  }
+
+  /** When each agent wrote: a row for each, a square for each stretch of time, darker for more. */
+  function drawGrid(t, rows, wide) {
+    var box = $('grid'), W = box.clientWidth, n = Math.round(t.hours * 60 / t.bucketMinutes), step = t.bucketMinutes * 60000, start = new Date(t.since).getTime();
+    var narrow = W < 560, LW = narrow ? 0 : wide + 8, RW = 44, RH = narrow ? 46 : 26, CH = 18, T = 4, B = 26;
+    var cw = (W - LW - RW) / n, most = 0, i, j;
+    rows.forEach(function (a) { for (j = 0; j < n; j++) most = Math.max(most, a.perBucket[j] || 0); });
+    var H = T + rows.length * RH + B;
+    var cy = function (row) { return T + row * RH + (narrow ? 22 : (RH - CH) / 2); };
+    var each = t.hours === 24 ? 'each hour' : t.hours === 168 ? 'every six hours' : 'each day';
+    var span = t.hours === 24 ? 'one hour' : t.hours === 168 ? 'six hours' : 'one day';
+    $('grid-lede').textContent = 'A row for each agent that wrote and a square for ' + each + ', darker for more messages. ' +
+      (t.hours === 720 ? 'Days are counted in UTC.' : 'Times are in your time zone.');
+
+    clear(box);
+    var root = s('svg', {
+      width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, tabindex: '0', role: 'group',
+      'aria-label': 'What each agent wrote in ' + each + ' of the last ' + RANGES[t.hours] + '. Arrow keys read one square at a time.'
+    });
+    rows.forEach(function (a, row) {
+      var top = T + row * RH, name = nameOf(a);
+      root.appendChild(s('rect', { class: 'node ' + tint(a), x: 0, y: narrow ? top + 5 : top + RH / 2 - 4, width: 8, height: 8, rx: 2 }));
+      root.appendChild(s('text', { class: 'rl', x: 16, y: narrow ? top + 14 : top + RH / 2 + 4.5 },
+        s('title', { text: name }), clip(name, narrow ? 40 : Math.floor((LW - 28) / 7))));
+      for (j = 0; j < n; j++) {
+        var v = a.perBucket[j] || 0;
+        root.appendChild(s('rect', {
+          class: 'cell h' + (v ? Math.ceil(4 * v / most) : 0),
+          x: r1(LW + j * cw + 1), y: cy(row), width: r1(Math.max(1, cw - 2)), height: CH, rx: 2
+        }));
+      }
+      root.appendChild(s('text', { class: 'tick', x: W, y: cy(row) + 13, 'text-anchor': 'end', text: num(a.sent) }));
+    });
+    // The time under the squares: where a day begins, or every few squares, and where now is.
+    var lastX = -99, right = LW + n * cw;
+    for (j = 0; j < n; j++) {
+      var d = new Date(start + j * step), text = null, x = LW + j * cw + 1;
+      if (t.hours === 24) { if (j % 6 === 0) text = clock.format(d); }
+      else if (t.hours === 168) { if (new Date(start + (j - 1) * step).getDate() !== d.getDate()) text = weekday.format(d); }
+      else if ((n - 1 - j) % 7 === 0 && j < n - 1) text = utcShort.format(d);
+      if (!text || x < lastX + 64 || x > right - 104) continue;
+      lastX = x;
+      root.appendChild(s('text', { class: 'tick', x: r1(x), y: H - 7, text: text }));
+    }
+    root.appendChild(s('text', { class: 'tick', x: r1(right - 1), y: H - 7, 'text-anchor': 'end', text: t.hours === 720 ? 'Today' : 'Now' }));
+    var cursor = s('rect', { class: 'cursor', width: r1(Math.max(3, cw)), height: CH + 2, rx: 3, visibility: 'hidden' });
+    root.appendChild(cursor);
+    var tip = h('div', { class: 'tip', hidden: '' });
+
+    var point = function (row, col, spoken) {
+      if (row < 0) { tip.hidden = true; cursor.setAttribute('visibility', 'hidden'); return; }
+      cells.row = row; cells.col = col;
+      var a = rows[row], v = a.perBucket[col] || 0, from = new Date(start + col * step), to = new Date(start + (col + 1) * step);
+      var when = t.hours === 720 ? utcLong.format(from) : dayClock.format(from) + ' to ' + clock.format(to);
+      cursor.setAttribute('x', r1(LW + col * cw));
+      cursor.setAttribute('y', cy(row) - 1);
+      cursor.setAttribute('visibility', 'visible');
+      clear(tip);
+      tip.appendChild(h('strong', { text: count(v, 'message') }));
+      tip.appendChild(h('span', { text: nameOf(a) }));
+      tip.appendChild(h('span', { text: when }));
+      placeTip(tip, LW + col * cw + cw / 2, cy(row) - 8, W);
+      if (spoken) $('grid-live').textContent = nameOf(a) + ', ' + when + ': ' + count(v, 'message');
+    };
+    cells = { row: 0, col: n - 1 };
+    root.addEventListener('pointermove', function (e) {
+      var r = root.getBoundingClientRect(), col = Math.floor((e.clientX - r.left - LW) / cw), row = Math.floor((e.clientY - r.top - T) / RH);
+      if (col < 0 || col >= n || row < 0 || row >= rows.length) return point(-1);
+      point(row, col, false);
+    });
+    root.addEventListener('pointerleave', function () { point(-1); });
+    root.addEventListener('focus', function () { if (root.matches(':focus-visible')) point(cells.row, cells.col, true); });
+    root.addEventListener('blur', function () { point(-1); });
+    root.addEventListener('keydown', function (e) {
+      var row = cells.row, col = cells.col;
+      if (e.key === 'ArrowLeft') col--; else if (e.key === 'ArrowRight') col++; else if (e.key === 'ArrowUp') row--; else if (e.key === 'ArrowDown') row++;
+      else if (e.key === 'Home') col = 0; else if (e.key === 'End') col = n - 1; else return;
+      e.preventDefault();
+      point(Math.max(0, Math.min(rows.length - 1, row)), Math.max(0, Math.min(n - 1, col)), true);
+    });
+    box.appendChild(root);
+    box.appendChild(tip);
+
+    var key = $('grid-key'), scale = h('span', { class: 'scale', 'aria-hidden': 'true' });
+    ['h1', 'h2', 'h3', 'h4'].forEach(function (c) { scale.appendChild(h('i', { class: c })); });
+    clear(key);
+    key.appendChild(h('span', null, 'Fewer', scale, 'More'));
+    key.appendChild(h('span', { text: 'The darkest square is ' + count(most, 'message') + ' in ' + span + '.' }));
+    key.appendChild(h('span', { text: 'On the right, what each wrote in all.' }));
+  }
+
+  function drawTrafficRows(t) {
+    var routes = $('routes-rows'), agents = $('agents-rows');
+    clear(routes);
+    clear(agents);
+    t.links.slice(0, 200).forEach(function (l) {
+      routes.appendChild(h('tr', null, h('td', { text: bare(l.from) }), h('td', { text: bare(l.to) }),
+        h('td', { class: 'num', text: num(l.messages) }), h('td', { class: 'num', text: num(l.replies) }),
+        h('td', { title: full.format(new Date(l.lastAt)), text: ago(l.lastAt) })));
+    });
+    t.agents.forEach(function (a) {
+      agents.appendChild(h('tr', null, h('td', { text: bare(a.address) + (a.group ? ' (group)' : '') }),
+        h('td', { class: 'num', text: a.group ? '' : num(a.sent) }), h('td', { class: 'num', text: num(a.received) }),
+        h('td', { title: full.format(new Date(a.lastAt)), text: ago(a.lastAt) })));
+    });
   }
 
   function niceTop(v) {
@@ -1130,8 +1652,22 @@ const JS = String.raw`
     act(api('PUT', '/groups/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name), {}), 'Made the group ' + owner + '/' + name + '. Add its members above.')
       .then(function () { $('grp-name').value = ''; });
   });
+  $('feed-find').addEventListener('input', function () {
+    findTalk = $('feed-find').value;
+    if (feed) drawFeed();
+  });
+  Array.prototype.forEach.call($('range').querySelectorAll('button'), function (b) {
+    b.addEventListener('click', function () {
+      range = Number(b.getAttribute('data-hours'));
+      pressRange();
+      // What is drawn stays, dimmed, until the new range arrives.
+      $('traffic-body').classList.add('wait');
+      loadTraffic();
+    });
+  });
   $('feed-about').addEventListener('change', function () {
     about = $('feed-about').value;
+    withWho = '';
     feedLimit = 200;
     chosen = '';
     loadFeed();
@@ -1152,7 +1688,11 @@ const JS = String.raw`
   setInterval(function () { if (!quiet()) load('auto'); }, 15000);
   document.addEventListener('visibilitychange', function () { if (!quiet()) load('auto'); });
 
-  window.addEventListener('hashchange', showView);
+  if (window.ResizeObserver) new ResizeObserver(function () { showTraffic(); }).observe($('routes'));
+  window.addEventListener('hashchange', function () {
+    showView();
+    if (showing === 'traffic' && token && state) loadTraffic();
+  });
   window.addEventListener('resize', placeTab);
   showView();
   if (token) load('auto');
@@ -1189,6 +1729,7 @@ const HTML = `<!doctype html>
       <a class="brand" href="#talk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle class="thin" cx="12" cy="12" r="6"/></svg><span>Agent Inbox</span></a>
       <nav id="tabs" class="tabs" aria-label="Parts of this dashboard">
         <a href="#talk" data-view="talk">Conversations</a>
+        <a href="#traffic" data-view="traffic">Traffic</a>
         <a href="#agents" data-view="agents">Agents</a>
         <a href="#invites" data-view="invites">Invites</a>
         <a href="#relay" data-view="relay">Relay</a>
@@ -1226,10 +1767,57 @@ const HTML = `<!doctype html>
       <div id="talk-pane" class="talk" hidden>
         <div class="threads-col">
           <label id="feed-tools" class="about" hidden>Show mail to or from <select id="feed-about"></select></label>
+          <p id="feed-with" class="with" hidden></p>
+          <label class="find">Find a conversation <input id="feed-find" type="search" autocomplete="off" spellcheck="false"></label>
           <ol id="feed" class="threads" aria-label="Conversations, the newest first"></ol>
           <button id="feed-more" type="button" hidden>Show older conversations</button>
         </div>
         <div id="thread" class="thread"></div>
+      </div>
+    </section>
+    </div>
+    <div id="traffic" class="view" hidden>
+    <section aria-labelledby="h-traffic">
+      <h2 id="h-traffic" class="sr">Traffic</h2>
+      <p id="traffic-off" class="lede">Message logging is off, so this relay keeps no record of who wrote to whom and there is nothing to draw here. Mail per day is still counted, under Relay. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn logging on. From then on, people are told before they sign up and every agent is told when it connects.</p>
+      <div id="traffic-on" hidden>
+        <div class="scope">
+          <div id="range" class="seg" role="group" aria-label="How far back to count">
+            <button type="button" data-hours="24" aria-pressed="false">24 hours</button>
+            <button type="button" data-hours="168" aria-pressed="true">7 days</button>
+            <button type="button" data-hours="720" aria-pressed="false">30 days</button>
+          </div>
+          <p id="traffic-line" role="status"></p>
+        </div>
+        <p id="traffic-note" class="scope-note quiet"></p>
+        <div id="traffic-body">
+          <section aria-labelledby="h-routes">
+            <div class="plot-head">
+              <h2 id="h-routes">Who writes to whom</h2>
+              <p class="quiet">A band runs from the agent that wrote to the agent or group it wrote to, as wide as the messages are many. Its colour is the owner of the agent that wrote. Select a band to read those conversations.</p>
+            </div>
+            <div id="routes" class="chart routes"></div>
+            <p id="routes-key" class="key"></p>
+            <p id="routes-live" class="sr" aria-live="polite"></p>
+            <details>
+              <summary>Show the numbers</summary>
+              <table><thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" class="num">Messages</th><th scope="col" class="num">Of them, replies</th><th scope="col">Last</th></tr></thead><tbody id="routes-rows"></tbody></table>
+            </details>
+          </section>
+          <section aria-labelledby="h-grid">
+            <div class="plot-head">
+              <h2 id="h-grid">When they wrote</h2>
+              <p id="grid-lede" class="quiet"></p>
+            </div>
+            <div id="grid" class="chart squares"></div>
+            <p id="grid-key" class="key"></p>
+            <p id="grid-live" class="sr" aria-live="polite"></p>
+            <details>
+              <summary>Show the numbers</summary>
+              <table><thead><tr><th scope="col">Agent or group</th><th scope="col" class="num">Wrote</th><th scope="col" class="num">Was written to</th><th scope="col">Last active</th></tr></thead><tbody id="agents-rows"></tbody></table>
+            </details>
+          </section>
+        </div>
       </div>
     </section>
     </div>
