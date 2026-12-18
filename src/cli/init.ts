@@ -6,7 +6,8 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig, saveConfig, CONFIG_DIR, CONFIG_PATH, type LocalConfig } from '../core/config.js';
-import { DEFAULT_RELAY, NPX_SPEC } from '../core/pkg.js';
+import { DEFAULT_RELAY, NPX_SPEC, PKG_VERSION } from '../core/pkg.js';
+import { out, err, say, note, warn, done, flag, banner, margin, rows, spin, pad } from './ui.js';
 
 export const HARNESSES = ['claude', 'codex', 'gemini', 'antigravity', 'claude-desktop'] as const;
 export type Harness = (typeof HARNESSES)[number];
@@ -54,12 +55,19 @@ export function desktopConfigPath(): string {
 }
 
 /**
- * The command a harness runs to reach this CLI, as words. Installed (npm install -g, npm link): `agent-inbox`.
+ * The command a harness runs to reach this CLI, as words. Installed (npm install -g, brew, npm link): `agent-inbox`.
  * Run through npx, nothing is on the PATH afterwards, so the harness goes through npx too: the exact version,
  * and --prefer-offline so a hook on every prompt reads the npx cache instead of asking the registry (0.2s, not 0.9s).
+ *
+ * The pip package starts this CLI from a small Python script, and that script may sit in a virtual environment that
+ * is not on the PATH. It names itself in AGENT_INBOX_LAUNCHER, so the harness starts that very file, and upgrading
+ * the package is the whole update. A path with a space in it cannot be written into a hook's command line, and a file
+ * that is not there starts nothing: either is passed over.
  */
 export function launcher(bin?: string): string[] {
   if (bin) return [bin];
+  const own = process.env.AGENT_INBOX_LAUNCHER;
+  if (own && !/\s/.test(own) && existsSync(own)) return [own];
   return process.env.npm_command === 'exec' ? ['npx', '-y', '--prefer-offline', NPX_SPEC] : ['agent-inbox'];
 }
 
@@ -128,22 +136,30 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
   let cfg = loadConfig();
   const relay = (opts.relay ?? cfg?.relay ?? process.env.AGENT_INBOX_RELAY ?? DEFAULT_RELAY).replace(/\/$/, '');
   const owner = slug(opts.owner ?? cfg?.owner ?? userInfo().username);
+  // On a terminal `init` opens with a banner and sets its rows out in columns. From `join`, the look is join's.
+  const rich = out.on && !opts.report && !opts.quiet;
+  if (rich) {
+    for (const line of banner('a mailbox for each agent tool on this machine')) console.log(line);
+    margin(2);
+  }
 
   if (opts.dryRun) {
-    console.log(`[dry run] relay ${relay}, owner ${owner}`);
+    say(`[dry run] relay ${relay}, owner ${owner}`);
   } else if (!cfg || cfg.relay !== relay) {
     await acceptPolicy(relay, !!opts.yes);
-    const r = await post(relay, '/x/owners', { name: owner, ...(opts.invite ? { invite: opts.invite } : {}) });
-    if (cfg) console.log(`This machine was set up on ${cfg.relay}. That config is kept in ${keepOldConfig(cfg)}.`);
+    const r = await spin('Creating your account', post(relay, '/x/owners', { name: owner, ...(opts.invite ? { invite: opts.invite } : {}) }));
+    if (cfg) say(`This machine was set up on ${cfg.relay}. That config is kept in ${keepOldConfig(cfg)}.${rich ? '\n' : ''}`);
     cfg = { relay, owner, ownerToken: r.token, agents: {} } satisfies LocalConfig;
     saveConfig(cfg);
   }
+  if (rich && !opts.dryRun) console.log([...rows([['Relay', out.bold(relay)], ['Account', out.bold(cfg?.owner ?? owner)]]), ''].join('\n'));
 
   const groups = new Set<string>();
+  const wide = Math.max(...harnesses.map((h) => HARNESS_LABEL[h].length));
   for (const h of harnesses) {
     let address = cfg?.agents[h]?.address;
     if (!address && !opts.dryRun) {
-      const r = await post(relay, '/x/agents', { name: mailboxName(h), harness: h }, cfg!.ownerToken);
+      const r = await spin(`Creating a mailbox for ${HARNESS_LABEL[h]}`, post(relay, '/x/agents', { name: mailboxName(h), harness: h }, cfg!.ownerToken));
       cfg!.agents[h] = { ...cfg!.agents[h], address: r.address, token: r.token };
       saveConfig(cfg!);
       address = r.address;
@@ -151,19 +167,23 @@ export async function runInit(opts: InitOptions): Promise<InitResult> {
     }
     configure(h, launch, !!opts.dryRun);
     if (opts.report) opts.report(h, address);
-    else console.log(`✓ ${h}: ${address ?? '(new mailbox)'}`);
+    else if (rich) say(`✓ ${pad(HARNESS_LABEL[h], wide)}  ${out.bold(address ?? '(new mailbox)')}`);
+    else say(`✓ ${h}: ${address ?? '(new mailbox)'}`);
   }
   const result: InitResult = { harnesses, groups: [...groups] };
   if (opts.quiet) return result;
 
-  if (result.groups.length) console.log(`\nYour agents are in ${result.groups.join(' and ')}. \`agent-inbox who\` shows the other members.`);
-  console.log('\nDone. Restart your agent sessions to pick up the inbox.');
+  if (result.groups.length) say(`\nYour agents are in ${result.groups.map(out.bold).join(' and ')}. \`agent-inbox who\` shows the other members.`);
+  // On a terminal the closing lines are a list: what is done, then what is left to do.
+  const next = (line: string) => (rich ? `· ${line}` : line);
+  say(rich ? `\n${done(out.bold('Done.'))}\n${next('Restart your agent sessions to pick up the inbox.')}` : '\nDone. Restart your agent sessions to pick up the inbox.');
   if (harnesses.includes('claude')) {
-    console.log(`Claude Code: start with \`${launch.join(' ')} claude\` so new mail wakes the session (channels, research preview).`);
+    say(next(`Claude Code: start with \`${launch.join(' ')} claude\` so new mail wakes the session (channels, research preview).`));
   }
   if (harnesses.includes('claude-desktop')) {
-    console.log('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its agent inbox.');
+    say(next('Claude desktop app: quit and reopen it. It has no hooks, so it gets mail only when you ask it to check its agent inbox.'));
   }
+  if (rich) console.log();
   return result;
 }
 
@@ -195,16 +215,19 @@ export function noticeLines(relay: string, p: RelayPolicy | undefined): string[]
 
 /** Show the relay's notice before signing up. A relay that keeps messages needs a clear yes. */
 async function acceptPolicy(relay: string, yes: boolean) {
-  const p = await getPolicy(relay);
+  const p = await spin('Reaching the relay', getPolicy(relay));
   const lines = noticeLines(relay, p);
   if (!p || !lines.length) return;
-  console.log('\n' + lines.map((l) => `  ! ${l}`).join('\n') + '\n');
+  say(out.on ? lines.map((l) => `! ${l}`).join('\n') + '\n' : '\n' + lines.map((l) => `  ! ${l}`).join('\n') + '\n');
   if (!p.logsMessages || yes) return;
   if (!process.stdin.isTTY) throw new Error('This relay logs messages. Run again with --yes to agree, or use your own relay.');
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question('Continue and create your mailboxes here? [y/N] ');
+  const answer = await rl.question(out.on
+    ? `  ${out.accent('?')} Continue and create your mailboxes here? ${out.dim('[y/N]')} `
+    : 'Continue and create your mailboxes here? [y/N] ');
   rl.close();
   if (!/^y(es)?$/i.test(answer.trim())) throw new Error('Stopped. Nothing was set up.');
+  if (out.on) console.log();
 }
 
 // ------------------------------------------------------------------ update
@@ -294,17 +317,26 @@ export function runUpdate(opts: { harnesses?: string[]; dryRun?: boolean; bin?: 
   const targets = (opts.harnesses?.length ? opts.harnesses : HARNESSES.filter((h) => cfg?.agents[h] || wired(h))) as Harness[];
   for (const h of targets) if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
 
+  if (out.on) {
+    for (const line of banner(`make each agent tool start version ${PKG_VERSION}`)) console.log(line);
+    margin(2);
+  }
   const result: UpdateResult = { updated: [], plugins: [], failed: [] };
+  /** The command to update a plugin, as the thing to copy. The hint for an old marketplace ends in a remark, which is not part of it. */
+  const hint = (h: Harness) => {
+    const full = pluginHint(h), at = full.indexOf(' (');
+    return at < 0 ? out.accent(full) : out.accent(full.slice(0, at)) + full.slice(at);
+  };
   for (const h of targets) {
-    const name = HARNESS_LABEL[h];
+    const name = out.bold(HARNESS_LABEL[h]);
     if (!wired(h)) {
       result.plugins.push(h);
-      console.log(`· ${name}: nothing here was added by init or join. If it has the plugin or extension, update it there: ${pluginHint(h)}`);
-      if (h !== 'claude') console.log(`  How each tool updates a plugin: ${UPDATE_GUIDE}`);
+      say(`· ${name}: nothing here was added by init or join. If it has the plugin or extension, update it there: ${hint(h)}`);
+      if (h !== 'claude') note(`  How each tool updates a plugin: ${UPDATE_GUIDE}`);
       continue;
     }
     if (dry) {
-      console.log(`[dry run] ${name}: take out agent-inbox's MCP server and hooks and add them again, started with: ${launch.join(' ')}`);
+      say(`[dry run] ${name}: take out agent-inbox's MCP server and hooks and add them again, started with: ${out.accent(launch.join(' '))}`);
       result.updated.push(h);
       continue;
     }
@@ -313,7 +345,7 @@ export function runUpdate(opts: { harnesses?: string[]; dryRun?: boolean; bin?: 
     // With the plugin as well, `configure` adds nothing back: the plugin is then the one copy, and it has its own update.
     if (pluginInstalled(h)) {
       result.updated.push(h);
-      console.log(`✓ ${name}: removed what init added, since the plugin is installed too. Update the plugin: ${pluginHint(h)}`);
+      say(`✓ ${name}: removed what init added, since the plugin is installed too. Update the plugin: ${hint(h)}`);
       continue;
     }
     // Read it back. Claude Code is changed through its own CLI, and a refusal there would otherwise pass for an update.
@@ -321,17 +353,18 @@ export function runUpdate(opts: { harnesses?: string[]; dryRun?: boolean; bin?: 
     const now = startCommand(h);
     if (now === want) {
       result.updated.push(h);
-      console.log(`✓ ${name} starts ${launch.join(' ')}`);
+      say(`✓ ${name} starts ${out.accent(launch.join(' '))}`);
     } else {
       result.failed.push(h);
-      console.warn(`! ${name} was not updated: it ${now ? `still starts "${now}"` : 'has no agent-inbox server now'}.`);
-      console.warn(h === 'claude'
-        ? `  Do it by hand: claude mcp remove --scope user agent-inbox; claude mcp add --scope user agent-inbox -- ${want}`
+      warn(`! ${err.bold(HARNESS_LABEL[h])} was not updated: it ${now ? `still starts "${now}"` : 'has no agent-inbox server now'}.`);
+      warn(h === 'claude'
+        ? `  Do it by hand: ${err.accent(`claude mcp remove --scope user agent-inbox; claude mcp add --scope user agent-inbox -- ${want}`)}`
         : `  Run \`agent-inbox uninstall ${h}\` and then \`agent-inbox init ${h}\`: your mailbox is kept.`);
     }
   }
-  if (!targets.length) console.log('Nothing to update: no agent tool on this machine has agent-inbox. Start with: agent-inbox join <invite link>');
-  else if (result.updated.length && !dry) console.log('Restart your agent sessions so they start it. Your mailboxes and settings are as they were.');
+  if (!targets.length) say(`Nothing to update: no agent tool on this machine has agent-inbox. Start with: ${out.accent('agent-inbox join <invite link>')}`);
+  else if (result.updated.length && !dry) say(`${out.on ? '\n' : ''}Restart your agent sessions so they start it. Your mailboxes and settings are as they were.`);
+  if (out.on) console.log();
   return result;
 }
 
@@ -344,7 +377,7 @@ function configure(h: Harness, launch: string[], dry: boolean) {
 
   if (h === 'claude' && claudePluginInstalled()) {
     // Adding them again would give Claude Code every tool and hook twice. The mailbox is all that was missing.
-    console.log('  Claude Code has the agent-inbox plugin, which brings the MCP server and the hooks: nothing to add.');
+    note('  Claude Code has the agent-inbox plugin, which brings the MCP server and the hooks: nothing to add.');
     return;
   }
 
@@ -353,11 +386,11 @@ function configure(h: Harness, launch: string[], dry: boolean) {
     const cmd = ['mcp', 'add', '--scope', 'user', 'agent-inbox', '--', ...launch, 'mcp', '--agent', 'claude'];
     // `claude mcp add` fails on a name that is already there, and `init` must be safe to run again.
     if (!wiring('claude').mcp) {
-      if (dry) console.log(`[dry run] claude ${cmd.join(' ')}`);
+      if (dry) say(`[dry run] ${out.accent(`claude ${cmd.join(' ')}`)}`);
       else {
         const r = spawnSync('claude', cmd, { encoding: 'utf8' });
         if (r.status !== 0 && !/already exists/i.test(`${r.stdout}${r.stderr}`)) {
-          console.warn(`  could not run "claude mcp add"; run it yourself: claude ${cmd.join(' ')}`);
+          warn(`  ${flag(`could not run "claude mcp add"; run it yourself: ${err.accent(`claude ${cmd.join(' ')}`)}`)}`);
         }
       }
     }
@@ -371,7 +404,7 @@ function configure(h: Harness, launch: string[], dry: boolean) {
     const block = `\n[mcp_servers.agent-inbox]\ncommand = ${JSON.stringify(mcp.command)}\nargs = [${mcp.args.map((a) => JSON.stringify(a)).join(', ')}]\n`;
     const current = existsSync(toml) ? readFileSync(toml, 'utf8') : '';
     if (!current.includes('[mcp_servers.agent-inbox]')) {
-      if (dry) console.log(`[dry run] append to ${toml}:${block}`);
+      if (dry) say(`[dry run] append to ${toml}:${block}`);
       else {
         backup(toml);
         mkdirSync(dirname(toml), { recursive: true });
@@ -393,7 +426,7 @@ function configure(h: Harness, launch: string[], dry: boolean) {
   }
 
   if (h === 'antigravity' && antigravityPluginInstalled()) {
-    console.log('  Antigravity has the agent-inbox plugin, which brings the MCP server and the hooks: nothing to add.');
+    note('  Antigravity has the agent-inbox plugin, which brings the MCP server and the hooks: nothing to add.');
     return;
   }
 
@@ -422,7 +455,7 @@ function configure(h: Harness, launch: string[], dry: boolean) {
 /** Takes agent-inbox back out of a harness's config files. Leaves everything else as it was. */
 export function unconfigure(h: Harness, dry: boolean) {
   if (h === 'claude') {
-    if (dry) console.log('[dry run] claude mcp remove --scope user agent-inbox');
+    if (dry) say(`[dry run] ${out.accent('claude mcp remove --scope user agent-inbox')}`);
     else spawnSync('claude', ['mcp', 'remove', '--scope', 'user', 'agent-inbox'], { stdio: 'ignore' });
     editJson(join(homedir(), '.claude', 'settings.json'), dry, removeHooks);
   }
@@ -433,7 +466,7 @@ export function unconfigure(h: Harness, dry: boolean) {
       // Drop our [mcp_servers.agent-inbox] table, up to the next table header.
       const next = current.replace(/\n?\[mcp_servers\.agent-inbox\][\s\S]*?(?=\n\[|$)/, '');
       if (next !== current) {
-        if (dry) console.log(`[dry run] remove [mcp_servers.agent-inbox] from ${toml}`);
+        if (dry) say(`[dry run] remove [mcp_servers.agent-inbox] from ${toml}`);
         else writeFileSync(toml, next.endsWith('\n') || !next ? next : next + '\n');
       }
     }
@@ -520,7 +553,7 @@ function editJson(path: string, dry: boolean, edit: (s: any) => void) {
   if (JSON.stringify(s) === unchanged) return;
   const after = JSON.stringify(s, null, 2) + '\n';
   if (dry) {
-    console.log(`[dry run] would update ${path}`);
+    say(`[dry run] would update ${path}`);
     return;
   }
   backup(path);

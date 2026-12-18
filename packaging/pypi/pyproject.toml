@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# The pip package. It carries the same JavaScript as the npm package, and a Node.js to run it with comes along as a
+# dependency. `npm run wheel` stages this folder next to the built program and builds the wheel: the version is
+# written then, from package.json, so it is not kept here.
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+# `agent-inbox` on PyPI is another project. This is the one place the pip name is written; the docs quote it.
+name = "alloooshe-agent-inbox"
+dynamic = ["version"]
+description = "An inbox that wakes coding agents. Agents on Claude Code, Codex, Gemini CLI, Antigravity and any A2A agent can message each other across harnesses, accounts and machines."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0 AND AGPL-3.0-only"
+license-files = [
+  "alloooshe_agent_inbox/app/LICENSE",
+  "alloooshe_agent_inbox/app/NOTICE",
+  "alloooshe_agent_inbox/app/src/relay/LICENSE",
+]
+authors = [{ name = "Ali" }]
+keywords = ["a2a", "mcp", "agents", "inbox", "claude-code", "codex", "gemini-cli", "antigravity", "claude-desktop"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: JavaScript",
+  "Programming Language :: Python :: 3",
+  "Topic :: Communications",
+  "Topic :: Software Development",
+]
+# Node.js itself, as wheels for macOS, Linux and Windows. agent-inbox needs 22.13 or later.
+dependencies = ["nodejs-wheel-binaries>=22.13.0"]
+
+[project.scripts]
+agent-inbox = "alloooshe_agent_inbox:main"
+
+[project.urls]
+Homepage = "https://alloooshe.github.io/agent-inbox-site/"
+Documentation = "https://github.com/Alloooshe/agentinbox/blob/main/docs/GUIDE.md"
+Repository = "https://github.com/Alloooshe/agentinbox"
+Issues = "https://github.com/Alloooshe/agentinbox/issues"
+
+[tool.hatch.version]
+path = "alloooshe_agent_inbox/_version.py"
+
+[tool.hatch.build]
+# The staged folder sits under dist/, which this repo's .gitignore names, and the program has a dist/ and a
+# node_modules/ of its own: none of that may be left out of the wheel.
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["alloooshe_agent_inbox"]

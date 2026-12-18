@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { Relay, dashboardState, DASHBOARD_MIN_TOKEN } from '../relay/server.js';
 import { runMcpServer } from '../mcp/server.js';
 import { runHook } from './hook.js';
-import { runInit, runUpdate, unconfigure, wiring, getPolicy, post, claudePluginInstalled, pluginInstalled, CLAUDE_PLUGIN, HARNESSES, type Harness } from './init.js';
+import { runInit, runUpdate, unconfigure, wiring, getPolicy, post, claudePluginInstalled, pluginInstalled, CLAUDE_PLUGIN, HARNESSES, HARNESS_LABEL, type Harness } from './init.js';
 import { runJoin } from './join.js';
 import { join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,9 +15,10 @@ import { rmSync } from 'node:fs';
 import { MemoryStore, SqliteStore } from '../relay/store.js';
 import { CONFIG_DIR, CONFIG_PATH, saveConfig } from '../core/config.js';
 import { InboxClient, formatForAgent, formatDirectory } from '../client.js';
-import { loadConfig, requireAgent, modeOf, groupModeSummary, AGENT_MODES, type AgentMode } from '../core/config.js';
+import { loadConfig, requireAgent, modeOf, groupModeSummary, AGENT_MODES, type AgentMode, type AgentEntry, type LocalConfig } from '../core/config.js';
 import { isValidPart } from '../core/address.js';
-import { NPX_SPEC } from '../core/pkg.js';
+import { NPX_SPEC, PKG_VERSION } from '../core/pkg.js';
+import { out as ui, err as uiErr, say, note, warn, done, banner, margin, rows, table, help, errorLine, format, spin, screen, pad, width } from './ui.js';
 
 const HELP = `agent-inbox — an inbox that wakes coding agents
 
@@ -117,6 +118,28 @@ async function main() {
         sourceUrl: v['source-url'] ?? env.AGENT_INBOX_SOURCE_URL,
       });
       await relay.listen(port, host);
+      if (ui.on) {
+        // On a terminal: the same facts as below, in two columns, with what to open and what to mind standing out.
+        const local = `http://${host}:${port}`;
+        const dashboard = dashboardState(adminToken);
+        console.log([
+          ...banner(`relay ${PKG_VERSION}`),
+          ...rows([
+            ['Listening', ui.bold(local)],
+            ...(publicUrl.replace(/\/$/, '') === local ? [] : [['Public', ui.bold(publicUrl)]]),
+            ['Storage', memory ? `${ui.warn('in memory')}, lost when the relay stops` : data],
+            ['Sign-up', closed ? 'closed, invites only' : `open  ${ui.dim('use --closed on a public address')}`],
+            ...(plugins.length ? [['Plugins', plugins.map((p) => p.name).join(', ')]] : []),
+            ...(messageLog ? [['Message log', `${ui.warn('on')}, writing every message to ${messageLog}`], ['', ui.dim('clients are told before they sign up')]] : []),
+            ...(dashboard === 'on' ? [['Dashboard', `${ui.accent(`${publicUrl.replace(/\/$/, '')}/admin`)}  ${ui.dim('unlocked with the admin token')}`]]
+              : dashboard === 'no-token' ? [['Dashboard', `off  ${ui.dim('start with --admin-token to turn it on')}`]]
+              : [['Dashboard', `off, the admin token is shorter than ${DASHBOARD_MIN_TOKEN} characters`], ['', ui.dim('a longer one turns it on, for example from: openssl rand -hex 24')]]),
+          ] as [string, string][]),
+          '',
+          `  ${ui.dim('Leave it running. Ctrl+C stops it.')}`,
+        ].join('\n'));
+        return;
+      }
       console.log(`agent-inbox relay on http://${host}:${port} (public ${publicUrl})`);
       console.log(memory ? 'Storage: in memory, lost when the relay stops.' : `Storage: ${data}`);
       console.log(closed ? 'Sign-up: closed, invites only.' : 'Sign-up: open. Use --closed on a public address.');
@@ -147,12 +170,24 @@ async function main() {
       const token = v['admin-token'] ?? process.env.AGENT_INBOX_ADMIN_TOKEN;
       if (!relay || !token) throw new Error('Usage: agent-inbox invite --relay URL --admin-token T [--note WHO] [--group owner/group]');
       const groups = v.group ? String(v.group).split(',').map((g) => g.trim()).filter(Boolean) : [];
-      const r = await post(relay, '/x/invites', { ...(v.note ? { note: v.note } : {}), ...(groups.length ? { groups } : {}) }, token);
+      const r = await spin('Creating the invite', post(relay, '/x/invites', { ...(v.note ? { note: v.note } : {}), ...(groups.length ? { groups } : {}) }, token));
       // A relay from before invite links answers with the code alone, and cannot attach a group.
-      if (groups.length && !Array.isArray(r.groups)) console.warn(`This relay is older and cannot add newcomers to a group. Add them yourself: agent-inbox group ${groups[0]!.split('/')[1]} --add <their address>`);
+      if (groups.length && !Array.isArray(r.groups)) warn(`This relay is older and cannot add newcomers to a group. Add them yourself: ${uiErr.accent(`agent-inbox group ${groups[0]!.split('/')[1]} --add <their address>`)}`);
       const link = r.link ?? `${relay}/j/${r.invite}`;
+      const joins: string[] = Array.isArray(r.groups) ? r.groups : [];
+      if (ui.on) {
+        // On a terminal the command to send is on a line of its own, so it is one triple-click to copy.
+        console.log([
+          `${ui.good('✓')} Invite created. It works once.`,
+          ...rows([['Code', ui.bold(r.invite)], ...(joins.length ? [['Their agents join', joins.map(ui.bold).join(', ')] as [string, string]] : [])]),
+          '',
+          '  They run:',
+          `  ${ui.accent(`npx -y ${NPX_SPEC} join ${link}`)}`,
+        ].join('\n'));
+        return;
+      }
       console.log(`Invite (works once): ${r.invite}`);
-      if (Array.isArray(r.groups) && r.groups.length) console.log(`Their agents join: ${r.groups.join(', ')}`);
+      if (joins.length) console.log(`Their agents join: ${joins.join(', ')}`);
       console.log(`They run: npx -y ${NPX_SPEC} join ${link}`);
       return;
     }
@@ -165,7 +200,7 @@ async function main() {
       const r = await post(cfg.relay, `/x/agents/${name}/rotate`, {}, cfg.ownerToken);
       cfg.agents[h] = { ...a, address: r.address, token: r.token };
       saveConfig(cfg);
-      console.log(`New token saved for ${r.address}. Restart that harness's sessions.`);
+      say(done(`New token saved for ${ui.bold(r.address)}. Restart that harness's sessions.`));
       return;
     }
     case 'mode': {
@@ -194,15 +229,15 @@ async function main() {
         if (Object.keys(overrides).length) entry.groupModes = overrides;
         else delete entry.groupModes;
         saveConfig(latest);
-        console.log(`${h} handles ${group} in ${modeOf(entry, group)} mode. Mailbox default remains ${modeOf(entry)}.`);
+        say(done(`${ui.bold(h)} handles ${ui.bold(group)} in ${modeOf(entry, group)} mode. Mailbox default remains ${modeOf(entry)}.`));
         return;
       }
       latest.agents[h] = { ...(latest.agents[h] ?? a), mode: want as AgentMode };
       saveConfig(latest);
-      console.log(want === 'attended'
-        ? `${h} is attended: the agent shows you each message and asks before it replies or acts on it.`
-        : `${h} is unattended: the agent handles mail and replies on its own, and tells you in one line what it did.`);
-      console.log('It applies to the next message, in running sessions too.');
+      say(done(want === 'attended'
+        ? `${ui.bold(h)} is attended: the agent shows you each message and asks before it replies or acts on it.`
+        : `${ui.bold(h)} is unattended: the agent handles mail and replies on its own, and tells you in one line what it did.`));
+      note(`${under}It applies to the next message, in running sessions too.`);
       return;
     }
     case 'status':
@@ -213,6 +248,10 @@ async function main() {
     case 'uninstall': {
       const cfg = loadConfig();
       const targets = (positionals.length ? positionals : HARNESSES.filter((h) => !cfg || cfg.agents[h] || wiring(h).mcp || wiring(h).hooks)) as Harness[];
+      if (ui.on) {
+        for (const line of banner('take agent-inbox out of your agent tools')) console.log(line);
+        margin(2);
+      }
       for (const h of targets) {
         if (!HARNESSES.includes(h)) throw new Error(`Unknown harness "${h}"`);
         unconfigure(h, !!v['dry-run']);
@@ -221,14 +260,15 @@ async function main() {
           await fetch(`${cfg.relay}/x/agents/${name}`, { method: 'DELETE', headers: { Authorization: `Bearer ${cfg.ownerToken}` } });
           delete cfg.agents[h];
         }
-        console.log(`✓ removed agent-inbox from ${h}`);
+        say(`✓ removed agent-inbox from ${ui.bold(h)}`);
       }
       // Without --delete-mailboxes the config stays, so a later `init` reuses the same addresses.
       if (cfg && v['delete-mailboxes'] && !v['dry-run']) {
         if (Object.keys(cfg.agents).length) saveConfig(cfg);
         else rmSync(CONFIG_PATH, { force: true });
       }
-      console.log(v['delete-mailboxes'] ? 'Mailboxes deleted on the relay.' : `Your mailboxes still exist on ${cfg?.relay ?? 'the relay'}. Add --delete-mailboxes to delete them too.`);
+      say((ui.on ? '\n' : '') + (v['delete-mailboxes'] ? 'Mailboxes deleted on the relay.' : `Your mailboxes still exist on ${cfg?.relay ?? 'the relay'}. Add ${ui.accent('--delete-mailboxes')} to delete them too.`));
+      if (ui.on) console.log();
       return;
     }
     case 'mcp':
@@ -245,7 +285,10 @@ async function main() {
       }
       const channel = claudePluginInstalled() ? `plugin:${CLAUDE_PLUGIN}` : 'server:agent-inbox';
       const args = ['--dangerously-load-development-channels', channel, ...process.argv.slice(3)];
-      const child = spawn('claude', args, { stdio: 'inherit', env: { ...process.env, AGENT_INBOX_CHANNEL: '1' } });
+      // The pip package names its own script in AGENT_INBOX_LAUNCHER. That is about this process: a command run inside the
+      // session, such as `npx … update`, is another install and must not take it for its own.
+      const { AGENT_INBOX_LAUNCHER: _own, ...env } = process.env;
+      const child = spawn('claude', args, { stdio: 'inherit', env: { ...env, AGENT_INBOX_CHANNEL: '1' } });
       child.on('exit', (code) => process.exit(code ?? 0));
       return;
     }
@@ -295,13 +338,19 @@ async function main() {
       const cfg = mustConfig();
       const [agent] = positionals;
       if (!agent) throw new Error('Usage: agent-inbox contacts <agent-name> [--policy ...] [--add addr] [--remove addr]');
-      console.log(await ownerPost(cfg, '/x/contacts', { agent, policy: v.policy, add: v.add, remove: v.remove }));
+      const set = await ownerPost(cfg, '/x/contacts', { agent, policy: v.policy, add: v.add, remove: v.remove });
+      if (ui.on && typeof set?.address === 'string') {
+        console.log([
+          `${ui.good('✓')} ${ui.bold(set.address)}`,
+          ...rows([['Direct mail from', DIRECT[String(set.policy)] ?? String(set.policy)], ['Contacts', (set.contacts as string[] | undefined)?.join(', ') || ui.dim('none')]]),
+        ].join('\n'));
+      } else console.log(set);
       return;
     }
     case 'groups': {
       const cfg = mustConfig();
       const { groups } = await ownerCall(cfg, 'GET', '/x/groups');
-      if (!groups.length) console.log('No groups yet. Make one: agent-inbox group <name> <member-address...>');
+      if (!groups.length) say(`No groups yet. Make one: ${ui.accent('agent-inbox group <name> <member-address...>')}`);
       for (const g of groups) console.log(showGroup(g, cfg.owner));
       return;
     }
@@ -314,7 +363,7 @@ async function main() {
       const short = name.split('@')[0]!.split('/').pop()!;
       if (v.delete) {
         if (members.length || v.add || v.remove) throw new Error(usage);
-        console.log(`Deleted ${(await ownerCall(cfg, 'DELETE', `/x/groups/${short}`)).deleted}.`);
+        say(done(`Deleted ${ui.bold((await ownerCall(cfg, 'DELETE', `/x/groups/${short}`)).deleted)}.`));
         return;
       }
       const add = [...members, ...(v.add ?? [])];
@@ -323,7 +372,7 @@ async function main() {
       const known = await ownerCall(cfg, 'GET', '/x/groups').catch(() => undefined);
       if (!known) {
         if (!members.length || remove.length || v.add) throw new Error('This relay is older: it can only set a group\'s whole member list. Run: agent-inbox group <name> <every member address...>');
-        console.warn('This relay is older: this sets the whole member list, and anyone not named leaves the group.');
+        warn('This relay is older: this sets the whole member list, and anyone not named leaves the group.');
         console.log(await ownerCall(cfg, 'POST', '/x/groups', { name: short, members }));
         return;
       }
@@ -340,39 +389,112 @@ async function main() {
       const [group] = positionals;
       if (!group || !group.includes('/')) throw new Error('Usage: agent-inbox leave <owner/group>');
       const r = await ownerCall(cfg, 'POST', '/x/groups/leave', { group });
-      console.log(r.left.length ? `Left ${r.address}: ${r.left.join(', ')}` : `None of your mailboxes were in ${r.address}.`);
+      say(r.left.length ? done(`Left ${ui.bold(r.address)}: ${r.left.join(', ')}`) : `None of your mailboxes were in ${ui.bold(r.address)}.`);
       return;
     }
     default:
-      console.log(HELP);
+      console.log(help(HELP));
   }
 }
+
+/** On a terminal, a line that belongs to the one above sits under its text, past the mark. */
+const under = ui.on ? '  ' : '';
+
+/** Who may write to a mailbox directly, as the dashboard words it. */
+const DIRECT: Record<string, string> = {
+  owner: 'its owner and its groups', contacts: 'its owner, its groups and its contacts', open: 'anyone on this relay',
+};
 
 async function status() {
   const cfg = loadConfig();
   if (!cfg) {
-    console.log('Not set up on this machine. Run `agent-inbox init`.');
+    say('Not set up on this machine. Run `agent-inbox init`.');
     return;
   }
-  const policy = await getPolicy(cfg.relay);
-  const col = (label: string) => label.padEnd(Math.max(...HARNESSES.map((h) => h.length)));
-  console.log(`${col('Relay')} ${cfg.relay} ${policy ? '(reachable)' : '(NOT reachable)'}`);
-  if (policy?.logsMessages) console.log(`${col('')} ! this relay keeps a copy of your messages`);
-  console.log(`${col('Owner')} ${cfg.owner}`);
+  const policy = await spin('Reaching the relay', getPolicy(cfg.relay));
+  const tools: ToolStatus[] = [];
   for (const h of HARNESSES) {
     const a = cfg.agents[h];
     const w = wiring(h);
     const plugin = pluginInstalled(h);
     if (!a && !w.mcp && !w.hooks && !plugin) continue;
     let unread = '?';
-    if (a && policy) unread = String((await new InboxClient(cfg.relay, a.token).inbox(true).catch(() => undefined))?.length ?? 'token refused');
+    if (a && policy) unread = String((await spin(`Reading the mailbox of ${HARNESS_LABEL[h]}`, new InboxClient(cfg.relay, a.token).inbox(true).catch(() => undefined)))?.length ?? 'token refused');
+    tools.push({ h, a, w, plugin, unread });
+  }
+  if (ui.on) return console.log(statusForTerminal(cfg, !!policy, !!policy?.logsMessages, tools));
+
+  const col = (label: string) => label.padEnd(Math.max(...HARNESSES.map((h) => h.length)));
+  console.log(`${col('Relay')} ${cfg.relay} ${policy ? '(reachable)' : '(NOT reachable)'}`);
+  if (policy?.logsMessages) console.log(`${col('')} ! this relay keeps a copy of your messages`);
+  console.log(`${col('Owner')} ${cfg.owner}`);
+  for (const { h, a, w, plugin, unread } of tools) {
     // The Claude desktop app has no hooks: it reads mail when it calls inbox_check.
     const hooks = h === 'claude-desktop' ? 'n/a' : w.hooks;
     console.log(`${col(h)} ${a?.address ?? '(no mailbox)'} · unread ${unread}${a ? ` · mode ${modeOf(a)}` : ''} · mcp ${w.mcp ? 'yes' : 'no'} · hooks ${hooks}${plugin ? ' · plugin yes' : ''}`);
     const groups = groupModeSummary(a);
     if (groups) console.log(`${col('')} Group overrides: ${groups}`);
-    if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! the plugin and \`init\` both wired ${h}, so tools and hooks run twice. Run \`agent-inbox uninstall ${h}\`: the plugin and the mailbox stay.`);
+    if (plugin && (w.mcp || w.hooks)) console.log(`${col('')} ! ${TWICE(h)}`);
   }
+}
+
+/** What `status` knows of one agent tool: its mailbox, what is wired into it, and its unread count as text. */
+interface ToolStatus { h: Harness; a?: AgentEntry; w: { mcp: boolean; hooks: number }; plugin: boolean; unread: string }
+
+const TWICE = (h: Harness) => `the plugin and \`init\` both wired ${h}, so tools and hooks run twice. Run \`agent-inbox uninstall ${h}\`: the plugin and the mailbox stay.`;
+
+/**
+ * `status` on a terminal: the relay, then a table with a row for each agent tool. A row starts with ✓ when the tool has a
+ * mailbox and one copy of the wiring, and with ! when something needs a look, which is then the cell in yellow or red.
+ * Addresses are shown without the relay's host, which they share. Too narrow for the table, each tool takes two lines.
+ */
+function statusForTerminal(cfg: LocalConfig, reachable: boolean, logs: boolean, tools: ToolStatus[]): string {
+  const host = tools.map((t) => t.a?.address.split('@')[1]).find(Boolean);
+  const short = (address: string) => (host && address.endsWith(`@${host}`) ? address.slice(0, -host.length - 1) : address);
+  const lines = ['', ...rows([
+    ['Relay', `${ui.bold(cfg.relay)}  ${reachable ? ui.good('✓ reachable') : ui.bad('not reachable')}`],
+    ['Owner', ui.bold(cfg.owner)],
+  ])];
+  if (logs) lines.push(`  ${ui.warn('!')} This relay keeps a copy of your messages.`);
+  if (!tools.length) return [...lines, '', `  No agent tool here has a mailbox yet. Run ${ui.accent('agent-inbox init')}`, ''].join('\n');
+
+  const cells = tools.map(({ h, a, w, plugin, unread }) => {
+    const desktop = h === 'claude-desktop';
+    const both = plugin && (w.mcp || w.hooks > 0);
+    const wired = w.mcp && (desktop || w.hooks > 0);
+    const ok = !!a && unread !== 'token refused' && !both && (plugin || wired);
+    const hooks = `${w.hooks} hook${w.hooks === 1 ? '' : 's'}`;
+    const wiring = both ? ui.warn(['plugin', ...(w.mcp ? ['mcp'] : []), ...(w.hooks ? [hooks] : [])].join(' + '))
+      : plugin ? 'plugin'
+      : [w.mcp ? 'mcp' : ui.warn('no mcp'), ...(desktop ? [] : [w.hooks ? hooks : ui.warn('no hooks')])].join(', ');
+    return {
+      h, a, both,
+      tool: `${ok ? ui.good('✓') : ui.warn('!')} ${HARNESS_LABEL[h]}`,
+      mailbox: a ? ui.bold(short(a.address)) : ui.dim('(no mailbox)'),
+      unread: !a ? '' : unread === 'token refused' ? ui.bad(unread) : unread === '?' ? ui.dim(unread) : unread === '0' ? unread : ui.bold(unread),
+      mode: a ? modeOf(a) : '',
+      wiring,
+    };
+  });
+  /** What sits under a tool's row: its group overrides, and the warning when it is wired twice. */
+  const below = (c: (typeof cells)[number]) => [
+    ...(groupModeSummary(c.a) ? [`    ${ui.dim(`Group overrides: ${groupModeSummary(c.a)}`)}`] : []),
+    ...(c.both ? [format(`    ! ${TWICE(c.h)}`)] : []),
+  ];
+  const grid = table(['  Tool', 'Mailbox', 'Unread', 'Mode', 'Wiring'], cells.map((c) => [c.tool, c.mailbox, c.unread, c.mode, c.wiring]), { right: [2] });
+  lines.push('');
+  if (Math.max(...grid.map(width)) <= screen()) {
+    lines.push(grid[0]!);
+    cells.forEach((c, i) => lines.push(grid[i + 1]!, ...below(c)));
+  } else {
+    const wide = Math.max(...cells.map((c) => width(c.tool)));
+    for (const c of cells) {
+      lines.push(`  ${pad(c.tool, wide)}  ${c.mailbox}`);
+      lines.push(`    ${[c.unread && `${c.unread} unread`, c.mode, c.wiring].filter(Boolean).join(ui.dim(' · '))}`, ...below(c));
+    }
+  }
+  if (host && tools.some((t) => t.a)) lines.push('', `  ${ui.dim(`Full addresses end in @${host}`)}`);
+  return [...lines, ''].join('\n');
 }
 
 /** The mailbox a message command works on: --as, AGENT_INBOX_AGENT, or the only one there is. */
@@ -408,12 +530,15 @@ async function ownerCall(cfg: NonNullable<ReturnType<typeof loadConfig>>, method
 const ownerPost = (cfg: NonNullable<ReturnType<typeof loadConfig>>, path: string, body: unknown) => ownerCall(cfg, 'POST', path, body);
 
 function showGroup(g: { address: string; owner: string; members: string[] }, me: string): string {
-  const members = g.members.length ? g.members.map((m) => `  ${m}`).join('\n') : '  (no members)';
-  return `${g.address}${g.owner === me ? '' : `  (owned by ${g.owner})`}\n${members}`;
+  const members = g.members.length ? g.members.map((m) => `  ${m}`).join('\n') : ui.dim('  (no members)');
+  return `${ui.bold(g.address)}${g.owner === me ? '' : ui.dim(`  (owned by ${g.owner})`)}\n${members}`;
 }
 
+/** What agents and harnesses read. These commands print the same bytes on a terminal as anywhere else, errors included. */
+const FOR_AGENTS = new Set(['mcp', 'hook', 'inbox', 'wait', 'who', 'whoami', 'send', 'reply']);
+
 main().catch((err) => {
-  console.error(`agent-inbox: ${err.message}`);
+  console.error(FOR_AGENTS.has(process.argv[2] ?? '') ? `agent-inbox: ${err.message}` : errorLine(err.message));
   process.exit(1);
 });
 

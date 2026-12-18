@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.2.0 hook gemini SessionStart",
+            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook gemini SessionStart",
             "timeout": 30000
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.2.0 hook gemini BeforeAgent",
+            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook gemini BeforeAgent",
             "timeout": 10000
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.2.0 hook gemini AfterAgent",
+            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook gemini AfterAgent",
             "timeout": 10000
           }
         ]

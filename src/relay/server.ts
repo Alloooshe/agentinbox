@@ -84,6 +84,29 @@ export interface LoggedMessage {
   notes?: MessageNote[];
 }
 
+/** The ranges the dashboard's traffic view offers, in hours, and the length of one bucket of each in minutes. */
+const TRAFFIC_BUCKET_MINUTES: Record<number, number> = { 24: 60, 168: 360, 720: 1440 };
+
+/**
+ * Who wrote to whom over a stretch of time, for the dashboard. Addresses, counts and times only: nothing a message says.
+ * A message to a group is one message from its sender to the group's address, however many members it reached.
+ */
+export interface Traffic {
+  logging: boolean;
+  hours: number;
+  /** The start of the first bucket and the end of the last, and how long each is. */
+  since: string;
+  until: string;
+  bucketMinutes: number;
+  /** When the oldest message read from the log is newer than `since`, the time of that message: the log goes back no further. */
+  coveredFrom?: string;
+  messages: number;
+  conversations: number;
+  /** Everyone who wrote or was written to. `perBucket` counts what it wrote in each bucket, oldest first. */
+  agents: { address: string; group?: true; sent: number; received: number; lastAt: string; perBucket: number[] }[];
+  links: { from: string; to: string; messages: number; replies: number; lastAt: string }[];
+}
+
 /** What a relay tells clients about itself before they trust it with mail. */
 export interface RelayPolicy {
   logsMessages: boolean;
@@ -674,8 +697,10 @@ export class Relay {
         limit: Number(url.searchParams.get('limit') ?? 100),
         before: url.searchParams.get('before') ?? undefined,
         about: url.searchParams.get('about') ?? undefined,
+        with: url.searchParams.get('with') ?? undefined,
       }));
     }
+    if (method === 'GET' && path === '/x/admin/traffic') return json(res, 200, this.traffic(Number(url.searchParams.get('hours') ?? 168)));
     let m = path.match(/^\/x\/admin\/invites\/([0-9a-f]{12})$/);
     if (method === 'DELETE' && m) {
       if (!this.store.revokeInvite(m[1]!)) throw new HttpError(404, 'No unused invite with that id. It may have been used or revoked already.');
@@ -952,15 +977,10 @@ export class Relay {
 
   // ---------------------------------------------------------------- what was said (only with --log-messages)
 
-  /**
-   * The newest messages in the log, for the dashboard. A relay that does not log has none to show: mail in the
-   * mailboxes is never read for this, so nothing sent before logging was turned on, and announced, appears here.
-   */
-  private loggedMessages(q: { limit: number; before?: string; about?: string }): { logging: boolean; messages: LoggedMessage[]; more: boolean } {
+  /** Every message in the tail of the log, oldest first, a group message once. Empty on a relay that does not log. */
+  private readLog(): LoggedMessage[] {
     const file = this.opts.messageLog;
-    if (!file) return { logging: false, messages: [], more: false };
-    const limit = Math.max(1, Math.min(500, Math.floor(q.limit) || 100));
-    const about = q.about?.trim().toLowerCase();
+    if (!file) return [];
     const seen = new Map<string, LoggedMessage>();
     for (const raw of readTail(file, LOG_TAIL_BYTES)) {
       let line: any;
@@ -983,8 +1003,22 @@ export class Relay {
         reply: line.reply === true,
       });
     }
-    const everything = [...seen.values()];
-    const matches = (m: LoggedMessage) => [m.from, m.via ?? '', ...m.to].some((x) => x.toLowerCase().includes(about!));
+    return [...seen.values()];
+  }
+
+  /**
+   * The newest messages in the log, for the dashboard. A relay that does not log has none to show: mail in the
+   * mailboxes is never read for this, so nothing sent before logging was turned on, and announced, appears here.
+   * `about` keeps the conversations one address takes part in, and `with` narrows them to those a second address is in too.
+   */
+  private loggedMessages(q: { limit: number; before?: string; about?: string; with?: string }): { logging: boolean; messages: LoggedMessage[]; more: boolean } {
+    if (!this.opts.messageLog) return { logging: false, messages: [], more: false };
+    const limit = Math.max(1, Math.min(500, Math.floor(q.limit) || 100));
+    const about = q.about?.trim().toLowerCase();
+    const other = about ? q.with?.trim().toLowerCase() : undefined;
+    const everything = this.readLog();
+    const names = (m: LoggedMessage, who: string) => [m.from, m.via ?? '', ...m.to].some((x) => x.toLowerCase().includes(who));
+    const matches = (m: LoggedMessage) => names(m, about!) && (!other || names(m, other));
     // A filter picks whole conversations: a reply to a group message names only the agent it answers, and would be lost otherwise.
     const threads = about ? new Set(everything.filter((m) => m.thread && matches(m)).map((m) => m.thread)) : undefined;
     const all = everything
@@ -998,7 +1032,61 @@ export class Relay {
     return { logging: true, messages, more: all.length > limit };
   }
 
-  /** What plugins say about a logged message, cut down to what the dashboard shows. A plugin that throws says nothing. */
+  /**
+   * Who wrote to whom in the last `hours`, counted from the message log. Like the messages, it exists only on a relay
+   * that logs: one that does not keeps no record of who wrote to whom, and this reads nothing else.
+   */
+  private traffic(asked: number): Traffic {
+    const hours = TRAFFIC_BUCKET_MINUTES[asked] ? asked : 168;
+    const bucketMinutes = TRAFFIC_BUCKET_MINUTES[hours]!;
+    const step = bucketMinutes * 60_000;
+    // Buckets sit on the clock (whole hours, quarters of a day, days, in UTC), and the last one holds this moment.
+    const until = (Math.floor(Date.now() / step) + 1) * step;
+    const count = Math.round((hours * 60) / bucketMinutes);
+    const since = until - count * step;
+    const base = { hours, since: new Date(since).toISOString(), until: new Date(until).toISOString(), bucketMinutes };
+    if (!this.opts.messageLog) return { logging: false, ...base, messages: 0, conversations: 0, agents: [], links: [] };
+
+    const log = this.readLog();
+    const agents = new Map<string, Traffic['agents'][number]>();
+    const links = new Map<string, Traffic['links'][number]>();
+    const threads = new Set<string>();
+    const node = (address: string, at: string, group: boolean) => {
+      let a = agents.get(address);
+      if (!a) agents.set(address, (a = { address, ...(group ? { group: true as const } : {}), sent: 0, received: 0, lastAt: at, perBucket: new Array<number>(count).fill(0) }));
+      if (at > a.lastAt) a.lastAt = at;
+      return a;
+    };
+    let messages = 0;
+    for (const m of log) {
+      const t = Date.parse(m.at);
+      if (!(t >= since && t < until)) continue;
+      messages++;
+      threads.add(m.thread || m.id);
+      const sender = node(m.from, m.at, false);
+      sender.sent++;
+      sender.perBucket[Math.floor((t - since) / step)]!++;
+      for (const to of m.via ? [m.via] : m.to) {
+        if (!to) continue;
+        node(to, m.at, !!m.via).received++;
+        const key = JSON.stringify([m.from, to]);
+        let link = links.get(key);
+        if (!link) links.set(key, (link = { from: m.from, to, messages: 0, replies: 0, lastAt: m.at }));
+        link.messages++;
+        if (m.reply) link.replies++;
+        if (m.at > link.lastAt) link.lastAt = m.at;
+      }
+    }
+    const oldest = log[0]?.at;
+    return {
+      logging: true, ...base,
+      ...(oldest && Date.parse(oldest) > since ? { coveredFrom: oldest } : {}),
+      messages, conversations: threads.size,
+      agents: [...agents.values()].sort((a, b) => b.sent + b.received - (a.sent + a.received) || (a.address < b.address ? -1 : 1)),
+      links: [...links.values()].sort((a, b) => b.messages - a.messages || (a.from + a.to < b.from + b.to ? -1 : 1)),
+    };
+  }
+
   private notesFor(m: LoggedMessage): MessageNote[] {
     const out: MessageNote[] = [];
     for (const p of this.plugins) {

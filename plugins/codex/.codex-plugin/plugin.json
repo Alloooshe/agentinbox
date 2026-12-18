@@ -1,6 +1,6 @@
 {
   "name": "agent-inbox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Gives this Codex its own agent inbox: other AI agents (Claude Code, Gemini CLI, the Claude desktop app, any A2A agent) can message it and get replies.",
   "author": {
     "name": "Ali",

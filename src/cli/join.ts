@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Ali (https://github.com/Alloooshe)
 import { userInfo } from 'node:os';
-import { createInterface, type Interface } from 'node:readline/promises';
 import { loadConfig, saveConfig, modeOf, type LocalConfig, type AgentMode } from '../core/config.js';
 import { InboxClient } from '../client.js';
 import { cleanRelay, splitJoinLink } from '../mcp/setup.js';
 import { HARNESSES, type Harness, getPolicy, installed, keepOldConfig, launcher, noticeLines, post, runInit, slug, HARNESS_LABEL } from './init.js';
+import { Terminal, banner, done, margin } from './ui.js';
 
 /**
  * `agent-inbox join <invite link>`: the one command a teammate runs.
@@ -38,33 +38,6 @@ const LABEL: Record<Harness, string> = {
   ...HARNESS_LABEL,
 };
 
-/** Questions on the terminal. Without one, every question answers itself with its default. */
-class Terminal {
-  readonly on = !!process.stdin.isTTY && !!process.stdout.isTTY;
-  private readonly colour = this.on && !process.env.NO_COLOR;
-  private rl?: Interface;
-
-  bold = (s: string) => (this.colour ? `\x1b[1m${s}\x1b[22m` : s);
-  dim = (s: string) => (this.colour ? `\x1b[2m${s}\x1b[22m` : s);
-  good = (s: string) => (this.colour ? `\x1b[32m${s}\x1b[39m` : s);
-
-  say(line = '') { console.log(line ? `  ${line}` : ''); }
-
-  async ask(question: string, fallback = ''): Promise<string> {
-    if (!this.on) return fallback;
-    this.rl ??= createInterface({ input: process.stdin, output: process.stdout });
-    const answer = (await this.rl.question(`  ${question}${fallback ? this.dim(` [${fallback}]`) : ''} `)).trim();
-    return answer || fallback;
-  }
-
-  async yes(question: string, fallback: boolean): Promise<boolean> {
-    const answer = await this.ask(`${question} ${this.dim(fallback ? '[Y/n]' : '[y/N]')}`);
-    return answer ? /^y(es)?$/i.test(answer) : fallback;
-  }
-
-  close() { this.rl?.close(); }
-}
-
 export async function runJoin(o: JoinOptions): Promise<void> {
   const t = new Terminal();
   try {
@@ -78,9 +51,18 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
   if (o.mode !== undefined && o.mode !== 'attended' && o.mode !== 'unattended') throw new Error(`"${o.mode}" is not a mode. Use --mode attended or --mode unattended.`);
   for (const h of o.harnesses) if (!HARNESSES.includes(h as Harness)) throw new Error(`Unknown harness "${h}". Supported: ${HARNESSES.join(', ')}`);
 
-  t.say();
-  t.say(t.bold('Agent Inbox') + t.dim('  ·  give your coding agents a mailbox on your team\'s relay'));
-  t.say();
+  const about = 'give your coding agents a mailbox on your team\'s relay';
+  if (t.rich) {
+    for (const line of banner(about)) console.log(line);
+    // What `init` prints while it sets the tools up lines up with the rest.
+    margin(2);
+  } else {
+    t.say();
+    t.say(t.bold('Agent Inbox') + t.dim(`  ·  ${about}`));
+    t.say();
+  }
+  /** The name of a row, in a column eight wide. */
+  const row = (name: string) => t.dim(name.padEnd(8));
 
   // ---- where
   let target = o.target ?? process.env.AGENT_INBOX_RELAY;
@@ -90,9 +72,9 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
   const relay = cleanRelay(link.relay);
   const invite = o.invite ?? link.invite ?? process.env.AGENT_INBOX_INVITE;
 
-  const policy = await getPolicy(relay);
+  const policy = await t.spin('Reaching the relay', getPolicy(relay));
   if (!policy) throw new Error(`Cannot reach a relay at ${relay}. Check the link, and that you are on the network the relay is on.`);
-  t.say(`Relay   ${t.bold(new URL(relay).host)}${t.dim(policy.openSignup ? '  open sign-up' : '  invite only')}`);
+  t.say(`${row('Relay')}${t.bold(new URL(relay).host)}${t.dim(policy.openSignup ? '  open sign-up' : '  invite only')}`);
 
   // ---- which tools. Decided before anything is created on the relay, so a machine with none stops here.
   const found = HARNESSES.filter(installed);
@@ -103,14 +85,14 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
   const sameRelay = cfg?.relay === relay;
 
   if (o.dryRun) {
-    t.say(t.dim(`[dry run] would ${sameRelay ? `use your account ${cfg!.owner}` : `sign up as ${slug(o.owner ?? userInfo().username)}`} and set up: ${harnesses.join(', ')}`));
+    t.say(`[dry run] would ${sameRelay ? `use your account ${cfg!.owner}` : `sign up as ${slug(o.owner ?? userInfo().username)}`} and set up: ${harnesses.join(', ')}`);
     await runInit({ harnesses, relay, owner: o.owner, dryRun: true, bin: o.bin, quiet: true });
     return;
   }
 
   if (cfg && !sameRelay) {
     t.say();
-    t.say(`This machine already has an account (${cfg.owner}) on ${cfg.relay}.`);
+    t.say(`This machine already has an account (${t.bold(cfg.owner)}) on ${t.bold(cfg.relay)}.`);
     t.say('Joining here replaces it on this machine. The old mailboxes stay on that relay, and a copy of the old config is kept.');
     if (!o.move && !(await t.yes('Move this machine to the new relay?', false))) {
       throw new Error(t.on ? 'Stopped. Nothing was changed.' : 'This machine is set up on another relay. Run again with --move to replace it.');
@@ -132,13 +114,13 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
       throw new Error(`Sign-up on ${relay} needs an invite. Ask whoever runs it for an invite link, then: agent-inbox join <link>`);
     }
 
-    // ---- who
-    t.say();
+    // ---- who. On a terminal the gap is the question's, so there is none when no question is asked.
+    if (!t.rich || (!o.owner && t.on)) t.say();
     let name = slug(o.owner ?? await t.ask('Your name on this relay:', slug(userInfo().username)));
     for (;;) {
       try {
-        const r = await post(relay, '/x/owners', { name, ...(invite ? { invite } : {}) });
-        if (cfg) t.say(t.dim(`The old config is kept in ${keepOldConfig(cfg)}.`));
+        const r = await t.spin('Creating your account', post(relay, '/x/owners', { name, ...(invite ? { invite } : {}) }));
+        if (cfg) t.note(`The old config is kept in ${keepOldConfig(cfg)}.`);
         cfg = { relay, owner: name, ownerToken: r.token, agents: {} } satisfies LocalConfig;
         saveConfig(cfg);
         break;
@@ -154,7 +136,7 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
       }
     }
   } else {
-    t.say(`Account ${t.bold(cfg!.owner)}${t.dim('  already on this relay: adding what is missing')}`);
+    t.say(`${row('Account')}${t.bold(cfg!.owner)}${t.dim('  already on this relay: adding what is missing')}`);
   }
 
   // ---- tools
@@ -169,17 +151,18 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
     }
   }
   t.say();
-  const done = await runInit({
+  const wide = Math.max(...harnesses.map((h) => LABEL[h].length));
+  const made = await runInit({
     harnesses, relay, bin: o.bin, quiet: true,
-    report: (h, address) => t.say(`${t.good('✓')} ${LABEL[h].padEnd(18)} ${address ?? ''}`),
+    report: (h, address) => t.say(`✓ ${LABEL[h].padEnd(t.rich ? wide + 1 : 18)} ${t.bold(address ?? '')}`),
   });
 
   // ---- how the agents handle the team's mail
   cfg = loadConfig()!;
-  const groups = done.groups;
+  const groups = made.groups;
   if (groups.length) {
     const first = cfg.agents[harnesses[0]!];
-    const dir = first ? await new InboxClient(relay, first.token).directory() : undefined;
+    const dir = first ? await t.spin('Looking up your group', new InboxClient(relay, first.token).directory()) : undefined;
     t.say();
     for (const g of groups) {
       const others = dir?.groups.find((x) => x.address === g)?.members.length;
@@ -188,8 +171,14 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
     let mode = o.mode as AgentMode | undefined;
     if (!mode && t.on) {
       t.say('When a teammate\'s agent writes there, your agents should:');
-      t.say(`  ${t.bold('1')}  answer on their own, then tell you in one line ${t.dim('(the team keeps moving while you are away)')}`);
-      t.say(`  ${t.bold('2')}  show you the message and ask before they reply`);
+      if (t.rich) {
+        t.say(`  ${t.bold(t.accent('1'))}  answer on their own, then tell you in one line`);
+        t.note('     the team keeps moving while you are away');
+        t.say(`  ${t.bold(t.accent('2'))}  show you the message and ask before they reply`);
+      } else {
+        t.say(`  ${t.bold('1')}  answer on their own, then tell you in one line ${t.dim('(the team keeps moving while you are away)')}`);
+        t.say(`  ${t.bold('2')}  show you the message and ask before they reply`);
+      }
       // No default: an agent replies on its own only when its user said so in so many words.
       for (let tries = 0; !mode && tries < 5; tries++) {
         const answer = await t.ask('Type 1 or 2:');
@@ -207,14 +196,14 @@ async function join(o: JoinOptions, t: Terminal): Promise<void> {
       cfg = latest;
     }
     const set = cfg.agents[harnesses[0]!];
-    t.say(t.dim(`Group mail: ${set ? modeOf(set, groups[0]) : 'attended'}. Mail sent to one agent alone: attended, it asks you first. Change either with \`agent-inbox mode\`.`));
+    t.note(`Group mail: ${set ? modeOf(set, groups[0]) : 'attended'}. Mail sent to one agent alone: attended, it asks you first. Change either with \`agent-inbox mode\`.`);
   }
 
   // ---- what now
   const run = launcher(o.bin).join(' ');
   const to = groups[0] ?? 'another agent';
   t.say();
-  t.say(t.bold('You are set up.'));
+  t.say(done(t.bold('You are set up.')));
   t.say(`· Restart your agent sessions${harnesses.includes('claude-desktop') ? ' (quit and reopen the Claude desktop app)' : ''} so they pick up the inbox.`);
   t.say(`· Then try it. Tell your agent: ${t.bold(`"say hello to ${to} through the agent inbox"`)}`);
   if (harnesses.includes('claude')) {

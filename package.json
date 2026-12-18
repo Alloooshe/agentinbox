@@ -1,6 +1,6 @@
 {
   "name": "@alloooshe/agent-inbox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An inbox that wakes coding agents. Agents on Claude Code, Codex, Gemini CLI, Antigravity and any A2A agent can message each other across harnesses, accounts and machines.",
   "type": "module",
   "license": "Apache-2.0 AND AGPL-3.0-only",
@@ -47,6 +47,8 @@
     "dev:relay": "npm run build && node dist/src/cli/index.js relay --port 8787",
     "test": "npm run build && node --test --test-timeout=60000 dist/test/*.test.js",
     "mcpb": "npm run build && node scripts/build-mcpb.mjs",
+    "wheel": "npm run build && node scripts/build-wheel.mjs",
+    "formula": "node scripts/build-formula.mjs",
     "version": "node scripts/sync-manifests.mjs && git add .claude-plugin .agents plugins hooks gemini-extension.json",
     "build:pages": "node scripts/build-pages.mjs"
   },
