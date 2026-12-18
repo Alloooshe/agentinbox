@@ -10,3 +10,7 @@ docker-compose.yml
 deploy/hosted/backups/
 deploy/hosted/plugins/*
 !deploy/hosted/plugins/.gitkeep
+
+# The pip package is staged and built under dist/. Python leaves these beside its source.
+__pycache__/
+*.pyc

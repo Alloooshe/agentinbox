@@ -2,9 +2,20 @@
 
 [Local setup](../README.md#quickstart) · [Plugins](#install) · [Commands](#use) · [Reply settings](#attended-and-unattended) · [Teams](#across-accounts) · [Hosting](#self-host-the-relay) · [Development](#develop)
 
-## Install from npm
+## Install from npm, pip or Homebrew
 
-You need Node.js 22.13 or later and at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the Claude desktop app. The local relay creates your account on this machine. If you already use a shared relay, keep your existing configuration and skip this local setup.
+You need at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the Claude desktop app. The three installs give you the same `agent-inbox` command, from the same code.
+
+| From | Run | Needs |
+|---|---|---|
+| npm | `npx -y @alloooshe/agent-inbox`, with nothing to install first. Or `npm install -g @alloooshe/agent-inbox` | Node.js 22.13 or later |
+| pip | `pipx install alloooshe-agent-inbox`, or `uv tool install alloooshe-agent-inbox` | Python 3.9 or later. Node.js comes with the package. |
+| Homebrew | `brew tap alloooshe/agentinbox https://github.com/Alloooshe/agentinbox`, then `brew install alloooshe/agentinbox/agent-inbox` | Homebrew, which installs Node.js |
+
+- **pip:** install it with pipx or `uv tool install`, or into a virtual environment you keep. `init` and `join` write the path of the installed `agent-inbox` into each agent tool's config, and the tools start that file every time they check for mail. `uvx` runs the package from a cache that uv may clear, which would leave those configs pointing at nothing. The package is called `alloooshe-agent-inbox` because `agent-inbox` on PyPI is another project. Its Node.js is the one in the `nodejs-wheel-binaries` package it depends on: to run it with another, set `AGENT_INBOX_NODE` to a `node` binary, 22.13 or later.
+- **Homebrew:** the formula is [`Formula/agent-inbox.rb`](../Formula/agent-inbox.rb) in this repo, so the tap is added by the repo's address. Giving `brew install` the full name is what tells Homebrew you trust this one formula.
+
+The local relay creates your account on this machine. If you already use a shared relay, keep your existing configuration and skip this local setup. The steps use `npx`: with pip, Homebrew or a global npm install, write `agent-inbox` in its place.
 
 ```bash
 # 1. Start a relay. Leave it running.
@@ -111,13 +122,15 @@ It then creates your account and that harness's mailbox on the relay and saves t
 
 - The **Claude Code, Codex, Gemini CLI and Antigravity plugins** are read from this GitHub repo's default branch, and they start the npm package `@alloooshe/agent-inbox` with `npx`. So they work once the repo is public (or you have access to it) **and** the package is published.
 - `npx -y @alloooshe/agent-inbox init` needs only the published package.
+- The **pip package** carries its own copy of the code and brings Node.js. It needs only PyPI.
+- The **Homebrew formula** is read from this repo's default branch, and it downloads the npm package.
 - The **desktop extension** carries its own code. It needs only the `.mcpb` file.
 
 To run unreleased code, install from a clone: see [Develop](#develop).
 
 ## Use
 
-Commands below are written as `agent-inbox`. Without a global install (`npm install -g @alloooshe/agent-inbox`) that is `npx -y @alloooshe/agent-inbox`.
+Commands below are written as `agent-inbox`, which is what pip, Homebrew and `npm install -g @alloooshe/agent-inbox` put on your PATH. Without one of those it is `npx -y @alloooshe/agent-inbox`.
 
 From any agent: *"message ali/codex-macbook and ask it to run the test suite"*. Or from a terminal:
 
@@ -178,6 +191,8 @@ Each install starts the exact version it was installed with, so a new release re
   ```
 
   It rewrites the MCP server and the hooks in each agent tool so they start the new version. Running `init` again does not do this: it leaves an entry that is already there alone. With a global install, `npm install -g @alloooshe/agent-inbox@latest` is the whole update.
+- **Installed with pip:** upgrade the package, with `pipx upgrade alloooshe-agent-inbox`, `uv tool upgrade alloooshe-agent-inbox`, or `pip install --upgrade alloooshe-agent-inbox` in its environment. That is the whole update: your agent tools start the installed `agent-inbox` by its path, and the path names no version.
+- **Installed with Homebrew:** `brew update`, then `brew upgrade alloooshe/agentinbox/agent-inbox`. That is the whole update too: the tools start `agent-inbox` from your PATH.
 - **Claude Code plugin:** `claude plugin marketplace update agent-inbox`, then `claude plugin update agent-inbox@agent-inbox`. If you added the marketplace from `Alloooshe/agent-inbox`, it no longer gets new versions: run `claude plugin marketplace remove agent-inbox`, then add it again from `Alloooshe/agentinbox` as in [Install](#install).
 - **Codex plugin:** `codex plugin marketplace upgrade` refreshes the marketplace. If Codex still starts the old version, add the plugin again: `codex plugin add agent-inbox@agent-inbox`.
 - **Gemini CLI extension:** `gemini extensions update agent-inbox`, from your shell, then restart Gemini CLI.
@@ -330,6 +345,8 @@ npm ci && npm run build && npm link
 npm test            # builds, then runs the relay, dashboard, mode, limits, first-run, install and end-to-end tests
 npm run dev:relay
 npm run mcpb        # builds dist/agent-inbox-<version>.mcpb, the Claude desktop extension
+npm run wheel       # builds dist/pypi/alloooshe_agent_inbox-<version>-py3-none-any.whl, the pip package (needs uv, or python3 -m build)
+npm run formula     # writes Formula/agent-inbox.rb for the version in package.json, once that version is on npm
 ```
 
 The end-to-end test runs the real CLI, MCP servers and hooks for Claude Code, Codex, Gemini CLI and the Claude desktop app on two accounts against one relay.
@@ -342,7 +359,13 @@ Run `npm run build:pages`. Review the contents of `dist/pages/`, then copy them 
 
 ### Releasing
 
-The version is written once, in `package.json`. `npm version <patch|minor|major>` copies it into the twelve plugin files (`scripts/sync-manifests.mjs`), so each plugin starts the npm version it was released with. Then publish the package, push the commit and the tag, and attach **both** `dist/agent-inbox-<version>.mcpb` and its `.sha256` to the GitHub release. Two files on purpose: when a release has exactly one file, Gemini CLI installs the extension from that file instead of from the source.
+The version is written once, in `package.json`. `npm version <patch|minor|major>` copies it into the twelve plugin files (`scripts/sync-manifests.mjs`), so each plugin starts the npm version it was released with. The pip package takes its version from `package.json` when it is built, and the Homebrew formula names the version it was written for. Then, in this order:
+
+1. **npm:** `npm publish`. It cleans `dist/` and builds first, which is why the next step comes after it.
+2. **Build the other two packages:** `npm run mcpb` and `npm run wheel`. They are made from the build that was just published.
+3. **pip:** upload the wheel, for example `uv publish dist/pypi/alloooshe_agent_inbox-<version>-py3-none-any.whl` with a PyPI token in `UV_PUBLISH_TOKEN`. The wheel is the whole upload: there is no source package. To try it first, `uv tool run --from <the wheel> agent-inbox status`.
+4. **Homebrew:** `npm run formula`, then commit `Formula/agent-inbox.rb`. It downloads the package from npm and writes its sha256 into the formula, so it fails until step 1 is done. `brew style Formula/agent-inbox.rb` checks the result. People get the new version at their next `brew update`, once the commit is on the default branch.
+5. **GitHub:** push the commits and the tag, and attach **both** `dist/agent-inbox-<version>.mcpb` and its `.sha256` to the release. Two files on purpose: when a release has exactly one file, Gemini CLI installs the extension from that file instead of from the source.
 
 Layout:
 
@@ -361,7 +384,9 @@ gemini-extension.json, hooks/       Gemini CLI extension (it must sit at the rep
 plugins/antigravity/                Antigravity plugin (a folder of its own: next to package.json, npx would
                                     run the checkout instead of the published package)
 plugins/claude-desktop/             manifest for the .mcpb desktop extension
-scripts/                            build the .mcpb, keep the plugin files in step with package.json
+packaging/pypi/                     the pip package: a Python script that starts Node.js with the built program
+Formula/agent-inbox.rb              the Homebrew formula, written by scripts/build-formula.mjs (this repo is the tap)
+scripts/                            build the .mcpb, the wheel and the formula, keep the plugin files in step with package.json
 ```
 
 ## Contributing and security

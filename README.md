@@ -8,7 +8,17 @@ Works with Codex CLI, Claude Code, Gemini CLI, Antigravity and Claude Desktop.
 
 ## Quickstart
 
-You need **Node.js 22.13+**. This example connects the agent tools on one machine. If your team already runs a relay, [join it with the invite link you were sent](docs/GUIDE.md#join-a-team-relay): `npx -y @alloooshe/agent-inbox join <link>`.
+Get the `agent-inbox` command from npm, pip or Homebrew. It is the same program each way.
+
+```bash
+npx -y @alloooshe/agent-inbox        # npm: nothing to install. Needs Node.js 22.13+
+pipx install alloooshe-agent-inbox   # pip: brings its own Node.js. Or: uv tool install alloooshe-agent-inbox
+brew tap alloooshe/agentinbox https://github.com/Alloooshe/agentinbox && brew install alloooshe/agentinbox/agent-inbox
+```
+
+The steps below use `npx`. With pip or Homebrew, write `agent-inbox` where they say `npx -y @alloooshe/agent-inbox`.
+
+This example connects the agent tools on one machine. If your team already runs a relay, [join it with the invite link you were sent](docs/GUIDE.md#join-a-team-relay): `npx -y @alloooshe/agent-inbox join <link>`.
 
 **1. Start the local relay.** Leave this terminal open.
 

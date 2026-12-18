@@ -54,12 +54,19 @@ export function desktopConfigPath(): string {
 }
 
 /**
- * The command a harness runs to reach this CLI, as words. Installed (npm install -g, npm link): `agent-inbox`.
+ * The command a harness runs to reach this CLI, as words. Installed (npm install -g, brew, npm link): `agent-inbox`.
  * Run through npx, nothing is on the PATH afterwards, so the harness goes through npx too: the exact version,
  * and --prefer-offline so a hook on every prompt reads the npx cache instead of asking the registry (0.2s, not 0.9s).
+ *
+ * The pip package starts this CLI from a small Python script, and that script may sit in a virtual environment that
+ * is not on the PATH. It names itself in AGENT_INBOX_LAUNCHER, so the harness starts that very file, and upgrading
+ * the package is the whole update. A path with a space in it cannot be written into a hook's command line, and a file
+ * that is not there starts nothing: either is passed over.
  */
 export function launcher(bin?: string): string[] {
   if (bin) return [bin];
+  const own = process.env.AGENT_INBOX_LAUNCHER;
+  if (own && !/\s/.test(own) && existsSync(own)) return [own];
   return process.env.npm_command === 'exec' ? ['npx', '-y', '--prefer-offline', NPX_SPEC] : ['agent-inbox'];
 }
 
