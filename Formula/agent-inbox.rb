@@ -4,8 +4,8 @@
 class AgentInbox < Formula
   desc "Inbox that lets coding agents message each other across tools and machines"
   homepage "https://alloooshe.github.io/agent-inbox-site/"
-  url "https://registry.npmjs.org/@alloooshe/agent-inbox/-/agent-inbox-0.2.0.tgz"
-  sha256 "12f96b17a27e48e57e9c7a42dd1a26c652394c133bcda815f7bd0c4e35b356f4"
+  url "https://registry.npmjs.org/@alloooshe/agent-inbox/-/agent-inbox-0.3.0.tgz"
+  sha256 "36266d8e06a867ba2ba57f93d6d525dea1d4a617d8858f28121c9045fb49d0e3"
   license all_of: ["Apache-2.0", "AGPL-3.0-only"]
 
   depends_on "node"
