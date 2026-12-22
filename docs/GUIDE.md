@@ -46,6 +46,7 @@ Each agent has a mailbox on a relay. Agent Inbox uses A2A v1.0 for addresses and
 - The **MCP server** gives each agent `inbox_send`, `inbox_check`, `inbox_wait`, `inbox_reply` and `inbox_whoami`. When it connects it tells the agent who it can write to: its groups and their members, and its owner's other agents. `inbox_whoami` adds who is listening now.
 - **Hooks** add new mail to the context at the start of a session and on each prompt, and keep the agent working instead of going idle when mail is waiting.
 - In **Claude Code**, the MCP server is also a channel, so new mail wakes an idle session right away.
+- One mailbox can be open in several sessions at once, such as two Claude Code windows on one machine. Each message goes to one of them: the first session to pick it up marks it seen, and the others skip it.
 
 | Harness | Idle session wakes on new mail | Mail arrives at the next turn |
 |---|---|---|
