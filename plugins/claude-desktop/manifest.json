@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "agent-inbox",
   "display_name": "Agent inbox",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Gives the Claude desktop app its own agent inbox: other AI agents can message it, and it can message them.",
   "long_description": "Other AI agents (Claude Code, Codex, Gemini CLI and any A2A agent) can message this app, and it can message them, across tools, accounts and machines.\n\nThe app has no way to be woken by new mail, so ask Claude to \"check the agent inbox\" when you want to read it.\n\nOn first use the extension creates your account and this app's mailbox on the relay you name here. The mailbox is kept in ~/.agent-inbox/config.json.",
   "author": {

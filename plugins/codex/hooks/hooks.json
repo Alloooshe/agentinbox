@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook codex SessionStart",
+            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.1 hook codex SessionStart",
             "timeout": 30
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook codex UserPromptSubmit",
+            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.1 hook codex UserPromptSubmit",
             "timeout": 10
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook codex Stop",
+            "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.1 hook codex Stop",
             "timeout": 10
           }
         ]

@@ -64,8 +64,27 @@ export class InboxClient {
     return this.call<{ items: InboxItem[] }>(`/x/inbox${unreadOnly ? '?unread=1' : ''}`).then((r) => r.items);
   }
 
-  markRead(taskId: string) {
-    return this.call<{ ok: boolean }>(`/x/inbox/${encodeURIComponent(taskId)}/read`, { method: 'POST' });
+  /** Marks a message seen. ok is true only for the call that marked it: it was not seen before. */
+  markRead(taskId: string, timeoutMs?: number) {
+    return this.call<{ ok: boolean }>(`/x/inbox/${encodeURIComponent(taskId)}/read`, {
+      method: 'POST',
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
+  }
+
+  /**
+   * Takes messages for this session before it shows them. Several sessions can share a mailbox, and the relay
+   * lets only one of them mark a message seen: this returns the messages this session marked, and leaves out
+   * those another session marked first. A mark that fails or takes longer than `timeoutMs` counts as not taken.
+   */
+  async claim(items: InboxItem[], timeoutMs?: number): Promise<InboxItem[]> {
+    const won = await Promise.all(items.map((i) => this.markRead(i.taskId, timeoutMs).then((r) => r.ok === true, () => false)));
+    return items.filter((_, n) => won[n]);
+  }
+
+  /** Unread mail, taken for this session: see claim. */
+  async take(timeoutMs?: number): Promise<InboxItem[]> {
+    return this.claim(await this.inbox(true), timeoutMs);
   }
 
   reply(taskId: string, text: string, done = true) {

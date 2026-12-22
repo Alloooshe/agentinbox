@@ -70,8 +70,10 @@ export async function runHook(harness: string, event: string): Promise<void> {
     const client = new InboxClient(me.relay, me.token);
     const items = await withTimeout(client.inbox(true), 3000);
     if (!items.length) return nothing();
-    answer(output(harness, event, mode, formatForAgent(items, me)));
-    await Promise.all(items.map((i) => client.markRead(i.taskId)));
+    // Other sessions of this mailbox run this hook too. Only what this one marks seen first is its to show.
+    const mine = await client.claim(items, 3000);
+    if (!mine.length) return nothing();
+    answer(output(harness, event, mode, formatForAgent(mine, me)));
   } catch {
     // Relay down or not set up: stay silent.
     nothing();

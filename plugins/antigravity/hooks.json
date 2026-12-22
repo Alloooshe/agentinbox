@@ -3,21 +3,21 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook antigravity SessionStart",
+        "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.1 hook antigravity SessionStart",
         "timeout": 30
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
-        "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook antigravity PreInvocation",
+        "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.1 hook antigravity PreInvocation",
         "timeout": 10
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.0 hook antigravity Stop",
+        "command": "npx -y --prefer-offline @alloooshe/agent-inbox@0.3.1 hook antigravity Stop",
         "timeout": 10
       }
     ]

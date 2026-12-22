@@ -10,7 +10,7 @@
       "name": "agent-inbox",
       "source": "./plugins/claude-code",
       "description": "Gives this Claude Code its own agent inbox: other AI agents (Codex, Gemini CLI, the Claude desktop app, any A2A agent) can message it and get replies.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "category": "productivity",
       "tags": [
         "a2a",

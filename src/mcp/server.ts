@@ -266,6 +266,10 @@ export async function runMcpServer(agentId: string): Promise<void> {
     ],
   }));
 
+  /** How many messages the channel handed this session, and its marks still in flight: inbox_wait tells from them where mail went. */
+  let handedByChannel = 0;
+  const claiming = new Set<Promise<unknown>>();
+
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const args = (req.params.arguments ?? {}) as Record<string, any>;
     const text = (s: string) => ({ content: [{ type: 'text' as const, text: s }] });
@@ -310,11 +314,19 @@ export async function runMcpServer(agentId: string): Promise<void> {
       case 'inbox_wait': {
         const asked = Number(args.seconds);
         const seconds = Math.max(1, Math.min(WAIT_MAX_S, Number.isFinite(asked) && asked > 0 ? asked : WAIT_DEFAULT_S));
-        const arrived = await inbox.waitForMail(seconds * 1000);
-        const got = await read(inbox);
-        if (got) return text(got);
-        // With the channel on, the session was handed the message while this call was waiting for it.
-        return text(arrived ? 'New mail arrived and was delivered to this session already.' : `No new messages in ${seconds} seconds.`);
+        const deadline = Date.now() + seconds * 1000;
+        const handed = handedByChannel;
+        for (;;) {
+          const left = deadline - Date.now();
+          const arrived = left > 0 && await inbox.waitForMail(left);
+          const got = await read(inbox);
+          if (got) return text(got);
+          // With the channel on, this session may have been handed the message while this call was waiting for it.
+          await Promise.all(claiming);
+          if (handedByChannel > handed) return text('New mail arrived and was delivered to this session already.');
+          // Otherwise another session of this mailbox took it: it is not this session's, so wait out the time.
+          if (!arrived) return text(`No new messages in ${seconds} seconds.`);
+        }
       }
       case 'inbox_check':
         return text((await read(inbox)) ?? 'No new messages.');
@@ -343,11 +355,10 @@ export async function runMcpServer(agentId: string): Promise<void> {
     }
   }
 
-  /** Unread mail as text for the agent, marked read. undefined when there is none. */
+  /** Unread mail as text for the agent, marked seen. Mail another session took first is left out. undefined when there is none. */
   async function read(inbox: InboxClient): Promise<string | undefined> {
-    const items = await inbox.inbox(true);
+    const items = await inbox.take();
     if (!items.length) return undefined;
-    await Promise.all(items.map((i) => inbox.markRead(i.taskId)));
     const settings = currentModes(agentId);
     for (const item of items) {
       if (modeOf(settings, mailboxMeta(item.message)?.via) === 'attended') trail(item);
@@ -377,6 +388,11 @@ export async function runMcpServer(agentId: string): Promise<void> {
     const ac = new AbortController();
     process.stdin.on('close', () => ac.abort());
     void client.follow(async (item) => {
+      // The relay pushes new mail to every session of this mailbox. The one that marks it seen first shows it.
+      // Counted inside the promise inbox_wait waits on, so a wait that ends with it sees the count.
+      const claim = client.claim([item], 5000).then((won) => { if (won.length) handedByChannel++; return won.length > 0; });
+      claiming.add(claim);
+      if (!(await claim.finally(() => claiming.delete(claim)))) return;
       const meta = mailboxMeta(item.message);
       const mode = modeOf(currentModes(agentId), meta?.via);
       if (mode === 'attended') trail(item);
@@ -397,7 +413,6 @@ export async function runMcpServer(agentId: string): Promise<void> {
           },
         },
       });
-      await client.markRead(item.taskId);
     }, ac.signal);
   }
 
