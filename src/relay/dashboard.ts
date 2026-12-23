@@ -15,56 +15,63 @@
 import { createHash } from 'node:crypto';
 
 const CSS = String.raw`
-/* The look follows one small system: a white sheet, one near-black ink, hairlines mixed from that ink, and one
-   accent (biro blue) for the main action, the focus ring and the postmark. Colour elsewhere is data: a hue for
-   each owner in the conversations, green for a listening session, red for what destroys or is flagged. */
+/* The look: an enamel sign on top, white paper below.
+   The sign is the relay's own: its address in signage lettering (DIN, or Bahnschrift on Windows; the page loads no font),
+   and a lamp for every mailbox, lit while a session listens to it. The part showing is a tab cut from the sign into the paper.
+   The paper has one blue-black ink and hairlines mixed from it. Colour on the paper is data: a hue for each owner, green for a
+   listening session, red for what destroys or is flagged. The enamel blue is also the main action and the focus ring. */
 :root {
-  --bg: #ffffff; --surface: #f4f4f4; --ink: #111111; --muted: #585858;
-  --action: #1a4be0; --action-ink: #ffffff; --live: #0f7a3d; --danger: #b3261e;
-  --line: color-mix(in oklab, var(--ink) 12%, transparent);
+  --paper: #ffffff; --shelf: #f0f2f7; --ink: #0e1630; --muted: #535d77;
+  --enamel: #1b2fa3; --on-enamel: #ffffff; --on-enamel-quiet: #c5ccef; --enamel-line: rgba(255, 255, 255, .3); --enamel-hover: rgba(255, 255, 255, .1);
+  --lamp: #62e6a0; --lamp-off: rgba(255, 255, 255, .55); --alarm: #ffd2cb;
+  --action: #1b2fa3; --action-ink: #ffffff; --live: #0b7d44; --danger: #c22a1d;
+  --line: color-mix(in oklab, var(--ink) 11%, transparent);
   --line-strong: color-mix(in oklab, var(--ink) 24%, transparent);
-  --veil: rgba(17, 17, 17, .45);
+  --veil: rgba(14, 22, 48, .5);
+  --sign: "DIN Alternate", "DIN Next", "DIN 2014", Bahnschrift, "D-DIN", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
-  --nav: 64px; --gut: 32px;
-  --ease: cubic-bezier(.2, .8, .2, 1); --m-in: 140ms; --m-out: 200ms; --m-press: 90ms; --m-slide: 240ms;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 10px;
+  --strip: 48px; --gut: 32px; --max: 1280px;
+  --ease: cubic-bezier(.2, .8, .2, 1); --m-in: 140ms; --m-out: 200ms; --m-press: 90ms;
 }
-/* Owner hues, checked for colour-blind separation and 3:1 against the ground. A sixth owner and later ones are grey. */
+/* Owner hues, checked for colour-blind separation and 3:1 against the paper. A sixth owner and later ones are grey. */
 .o0 { --hue: #1b64be; } .o1 { --hue: #c2500e; } .o2 { --hue: #008a7c; } .o3 { --hue: #9a6a00; } .o4 { --hue: #c2327e; } .ox { --hue: var(--muted); }
+.og { --hue: var(--ink); }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111111; --surface: #1e1e1e; --ink: #f2f2f2; --muted: #a6a6a6;
-    --action: #8fa8ff; --action-ink: #111111; --live: #4cc38a; --danger: #ff8f80; --veil: rgba(0, 0, 0, .6);
+    --paper: #0c1224; --shelf: #161d36; --ink: #e8ecf7; --muted: #9ea7c0;
+    --enamel: #1a2a86; --on-enamel-quiet: #bcc4ea;
+    --action: #9fb2ff; --action-ink: #0c1224; --live: #4fd08e; --danger: #ff8f82; --veil: rgba(0, 0, 0, .6);
   }
   .o0 { --hue: #338ced; } .o1 { --hue: #e76624; } .o2 { --hue: #00a888; } .o3 { --hue: #d28e05; } .o4 { --hue: #e24d8b; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--bg); color: var(--ink); font: 400 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
+html { background: var(--paper); color: var(--ink); font: 400 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 body { margin: 0; }
-h1, h2, h3 { font-weight: 500; letter-spacing: -.02em; line-height: 1.15; margin: 0; }
-h1 { font-size: clamp(24px, 1.6vw + 14px, 34px); letter-spacing: -.03em; overflow-wrap: anywhere; }
-h2 { font-size: 22px; }
-h3 { font-size: 17px; letter-spacing: -.01em; overflow-wrap: anywhere; }
-p { margin: 0; max-width: 62ch; }
+h1, h2, h3 { margin: 0; font-family: var(--sign); font-weight: 700; line-height: 1.1; }
+h1 { font-size: clamp(30px, 1.6vw + 16px, 40px); overflow-wrap: anywhere; }
+h2 { font-size: 24px; }
+h3 { font-size: 18px; overflow-wrap: anywhere; }
+p { margin: 0; max-width: 64ch; }
 a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; transition: text-decoration-color var(--m-out) var(--ease); }
 a:hover { text-decoration-color: currentColor; }
 .quiet { color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; animation: ring var(--m-out) var(--ease); }
-@keyframes ring { from { outline-offset: 6px; } }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.board :focus-visible, .strip :focus-visible, .lock :focus-visible { outline-color: var(--on-enamel); }
 
 /* One pair of buttons: the filled one marks the main action of a view, every other is the outlined one. A text button is a link. */
 button {
-  font: 500 15px/1 var(--font); color: var(--ink); background: var(--bg); cursor: pointer; white-space: nowrap;
-  height: 40px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  font: 500 15px/1 var(--font); color: var(--ink); background: var(--paper); cursor: pointer; white-space: nowrap;
+  height: 40px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-md);
   transition: background-color var(--m-out) var(--ease), border-color var(--m-out) var(--ease), color var(--m-out) var(--ease), transform var(--m-out) var(--ease);
 }
-button:active { transform: translateY(1px) scale(.985); transition-duration: var(--m-press); }
+button:active { transform: translateY(1px); transition-duration: var(--m-press); }
 button.primary { background: var(--action); color: var(--action-ink); border-color: transparent; }
 button.danger { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 50%, transparent); }
-button.danger.sure { background: var(--danger); color: var(--bg); border-color: transparent; }
+button.danger.sure { background: var(--danger); color: var(--paper); border-color: transparent; }
 button.text {
   height: auto; padding: 4px 0; border: 0; border-radius: 2px; background: none; line-height: 1.4;
   text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px;
@@ -73,90 +80,134 @@ button.text {
 button.text.danger { text-decoration-color: color-mix(in oklab, var(--danger) 40%, transparent); }
 button.text:active { transform: none; }
 @media (hover: hover) and (pointer: fine) {
-  button:hover { background: color-mix(in oklab, var(--bg) 94%, var(--ink)); border-color: color-mix(in oklab, var(--ink) 40%, transparent); transform: translateY(-1px); transition-duration: var(--m-in); }
+  button:hover { background: var(--shelf); border-color: color-mix(in oklab, var(--ink) 40%, transparent); }
   button.primary:hover { background: color-mix(in oklab, var(--action) 86%, var(--ink)); border-color: transparent; }
-  button.danger:hover { background: color-mix(in oklab, var(--danger) 8%, var(--bg)); border-color: var(--danger); }
+  button.danger:hover { background: color-mix(in oklab, var(--danger) 8%, var(--paper)); border-color: var(--danger); }
   button.danger.sure:hover { background: color-mix(in oklab, var(--danger) 86%, var(--ink)); border-color: transparent; }
-  button.text:hover { background: none; transform: none; text-decoration-color: currentColor; }
+  button.text:hover { background: none; text-decoration-color: currentColor; }
 }
 input, select {
-  font: 400 16px/1.2 var(--font); color: var(--ink); background: var(--bg); height: 40px; padding: 0 12px; min-width: 0; max-width: 100%;
-  border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  font: 400 16px/1.2 var(--font); color: var(--ink); background: var(--paper); height: 40px; padding: 0 12px; min-width: 0; max-width: 100%;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md);
   transition: border-color var(--m-in) var(--ease), box-shadow var(--m-in) var(--ease);
 }
 select { padding: 0 8px; font-size: 15px; }
-input:focus-visible, select:focus-visible { outline: 0; animation: none; border-color: var(--action); box-shadow: 0 0 0 3px color-mix(in oklab, var(--action) 24%, transparent); }
+input:focus-visible, select:focus-visible { outline: 0; border-color: var(--action); box-shadow: 0 0 0 3px color-mix(in oklab, var(--action) 24%, transparent); }
 input::placeholder { color: var(--muted); opacity: 1; }
-td select { height: 32px; font-size: 14px; padding: 0 4px; }
 label { font-size: 13px; font-weight: 500; }
 label .quiet { font-weight: 400; }
-
-.lock { max-width: 400px; margin: 0 auto; padding: 18vh 24px 48px; display: grid; gap: 16px; }
-.lock form { display: grid; gap: 8px; }
-.lock button { justify-self: start; margin-top: 8px; }
-.lock .quiet { font-size: 14px; }
 .msg { color: var(--danger); font-weight: 500; }
 .msg:empty { display: none; }
 
-/* The bar on top: the name, the four parts as one switch with an ink pill that slides to the part showing, then the tools. */
-.nav { position: fixed; inset: 0 0 auto 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
-.bar { max-width: 1280px; margin: 0 auto; padding: 0 var(--gut); height: var(--nav); display: flex; align-items: center; gap: 8px 24px; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 500; letter-spacing: -.02em; text-decoration: none; white-space: nowrap; }
-.brand svg { width: 22px; height: 22px; }
-.brand circle { fill: none; stroke: var(--action); stroke-width: 2; }
-.brand circle.thin { stroke-width: 1.2; }
-.tabs { position: relative; display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: var(--r-md); }
-.tabs::before {
-  content: ""; position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--w, 0); transform: translateX(var(--x, 0));
-  background: var(--ink); border-radius: var(--r-sm);
+/* ---- locked: the whole screen is the sign */
+.lock { min-height: 100vh; background: var(--enamel); color: var(--on-enamel); display: grid; align-content: center; padding: 48px var(--gut) 18vh; }
+.lock-in { width: min(400px, 100%); margin: 0 auto; display: grid; gap: 16px; }
+.lock h1 { font-size: 40px; margin-top: 8px; }
+.lock p { color: var(--on-enamel-quiet); }
+.lock form { display: grid; gap: 8px; margin-top: 8px; }
+.lock label { color: var(--on-enamel); }
+.lock input { border-color: transparent; }
+.lock input:focus-visible { border-color: transparent; box-shadow: 0 0 0 3px var(--lamp); }
+.lock button.primary { justify-self: start; margin-top: 8px; background: #ffffff; color: #1b2fa3; }
+.lock .msg { color: var(--alarm); }
+.lock .quiet { font-size: 14px; }
+
+/* ---- the sign: the relay's name, what it is doing, and a lamp for every mailbox */
+.board { background: var(--enamel); color: var(--on-enamel); }
+.board-in {
+  max-width: var(--max); margin: 0 auto; padding: 16px var(--gut) 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "mark clock" "host host" "status status" "lamps lamps";
+  gap: 0 24px; align-items: center;
 }
-.tabs.ready::before { transition: transform var(--m-slide) var(--ease), width var(--m-slide) var(--ease); }
+.board-in > .mark { grid-area: mark; }
+.mark { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--on-enamel-quiet); max-width: none; }
+.mark svg { width: 20px; height: 20px; flex: none; }
+.mark circle { fill: none; stroke: currentColor; stroke-width: 2; }
+.mark circle.thin { stroke-width: 1.2; }
+.clock { grid-area: clock; display: flex; align-items: center; gap: 8px; }
+.read { font-size: 14px; color: var(--on-enamel-quiet); margin-right: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.board.stale .read { color: var(--alarm); }
+.board button { height: 36px; padding: 0 14px; background: transparent; color: var(--on-enamel); border-color: var(--enamel-line); }
+.host { grid-area: host; margin-top: 20px; }
+.status { grid-area: status; margin-top: 8px; color: var(--on-enamel-quiet); max-width: none; }
+#live-line { color: var(--on-enamel); }
+.lamps { grid-area: lamps; display: flex; flex-wrap: wrap; align-items: start; gap: 12px 20px; margin: 20px 0 0 -7px; }
+.lamps:empty { display: none; }
+.cluster { display: grid; gap: 0; justify-items: start; min-width: 0; }
+.cluster .row { display: flex; flex-wrap: wrap; }
+.cluster .who { font-size: 13px; line-height: 1.3; color: var(--on-enamel-quiet); padding-left: 7px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lamps .more { font-size: 13px; color: var(--on-enamel-quiet); align-self: center; padding-left: 7px; }
+.board button.lamp { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; }
+.lamp::before {
+  content: ""; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--lamp-off);
+  transition: background-color var(--m-out) var(--ease), box-shadow var(--m-out) var(--ease);
+}
+.lamp.on::before { background: var(--lamp); box-shadow: inset 0 0 0 1.5px var(--lamp); }
+.board button.lamp:active { transform: none; }
+/* When the board is read by hand, its lamps come on in order. A session that starts listening lights its lamp. */
+.lamps.wake .lamp.on::before { animation: wake .6s var(--ease) backwards; animation-delay: min(calc(var(--i, 0) * 30ms), 720ms); }
+.lamp.new::before { animation: wake .8s var(--ease); }
+@keyframes wake { 0% { background: transparent; box-shadow: inset 0 0 0 1.5px var(--lamp-off); } 55% { transform: scale(1.3); } }
+.board.stale .lamps { opacity: .45; }
+@media (hover: hover) and (pointer: fine) {
+  .board button:hover { background: var(--enamel-hover); border-color: rgba(255, 255, 255, .6); }
+  .board button.lamp:hover { background: var(--enamel-hover); }
+}
+
+/* The parts of the page, as tabs at the foot of the sign. The one showing is cut into the paper. It stays at the top as the page scrolls. */
+.strip { position: sticky; top: 0; z-index: 10; background: var(--enamel); }
+.strip-in { max-width: var(--max); margin: 0 auto; padding: 0 var(--gut); height: var(--strip); display: flex; align-items: flex-end; gap: 16px; }
+.tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; margin-left: -16px; }
 .tabs a {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px;
-  font-size: 15px; font-weight: 500; text-decoration: none; color: var(--muted); border-radius: var(--r-sm); white-space: nowrap;
-  transition: color var(--m-out) var(--ease);
+  display: inline-flex; align-items: center; flex: none; height: 40px; padding: 0 16px; border-radius: 8px 8px 0 0;
+  color: var(--on-enamel-quiet); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap;
+  transition: color var(--m-out) var(--ease), background-color var(--m-out) var(--ease);
 }
-.tabs a:hover { color: var(--ink); }
-.tabs a[aria-current] { color: var(--bg); }
-.pages { display: flex; gap: 16px; margin-left: auto; font-size: 15px; font-weight: 500; white-space: nowrap; }
-.tools { display: flex; gap: 8px; }
+.tabs a:hover { color: var(--on-enamel); background: var(--enamel-hover); }
+.tabs a[aria-current] { background: var(--paper); color: var(--ink); }
+.tabs a:focus-visible { outline-offset: -5px; }
+.tabs a[aria-current]:focus-visible { outline-color: var(--action); }
+.pages { margin-left: auto; align-self: center; display: flex; gap: 16px; font-size: 14px; white-space: nowrap; }
+.pages a { color: var(--on-enamel); text-decoration-color: var(--enamel-line); }
 
-.wrap { max-width: 1280px; margin: 0 auto; padding: calc(var(--nav) + 32px) var(--gut) 64px; }
-.top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: center; margin-bottom: 32px; }
-.ident { display: grid; gap: 8px; }
-.stamp { width: 88px; height: 88px; flex: none; }
-.stamp circle { fill: none; stroke: var(--action); stroke-width: 2.5; }
-.stamp circle.thin { stroke-width: 1.2; }
-.stamp text { fill: var(--action); font-family: var(--font); font-weight: 500; }
-.stamp .time { font-size: 30px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.stamp .date { font-size: 18px; }
-.stamp.stale circle { stroke: var(--muted); stroke-dasharray: 3 3; }
-.stamp.stale text { fill: var(--muted); }
-.stamp.hit { animation: hit .28s var(--ease); }
-@keyframes hit { from { transform: scale(1.18); opacity: .15; } }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 40px var(--gut) 64px; }
+#stale { margin: -8px 0 32px; padding: 12px 16px; border: 1px solid color-mix(in oklab, var(--danger) 45%, transparent); border-radius: var(--r-md); }
 
-.said { min-height: 24px; margin: -16px 0 16px; font-size: 14px; font-weight: 500; }
-.said.bad { color: var(--danger); }
-section { margin-bottom: 48px; }
-.head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+/* What a button did, said once at the foot of the screen, where it can be read wherever the page is scrolled. */
+.said {
+  position: fixed; z-index: 20; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100vw - 32px));
+  background: var(--ink); color: var(--paper); border-radius: var(--r-lg); padding: 12px 18px; font-size: 15px; font-weight: 500; line-height: 1.4;
+}
+.said:empty { display: none; }
+.said.bad { background: var(--danger); color: #ffffff; }
+.said.show { animation: rise var(--m-out) var(--ease); }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+section { margin-bottom: 64px; }
+.head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; margin-bottom: 16px; }
 .head label { flex: 0 1 300px; }
 .head input { width: 100%; }
+.lede { color: var(--muted); font-size: 15px; margin: 8px 0 24px; }
+.off { padding: 4px 0 4px 20px; border-left: 3px solid var(--action); font-size: 16px; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 13px; color: var(--muted); margin-bottom: 8px; max-width: none; }
 .key span { display: inline-flex; align-items: center; }
 .empty { color: var(--muted); padding: 16px 0; }
 .empty:empty { display: none; }
 
+/* ---- mailboxes: a plate for each owner, a row for each of their mailboxes */
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 thead th { font-size: 13px; font-weight: 500; color: var(--muted); }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.act { text-align: right; padding-right: 0; white-space: nowrap; }
-tr.owner th { background: var(--surface); padding: 8px 12px; border-bottom: 0; font-weight: 400; }
-tr.owner td { background: var(--surface); padding-right: 12px; border-bottom: 0; }
-tr.owner .who { font-size: 16px; font-weight: 500; margin-right: 12px; }
+tr.owner th { background: var(--shelf); padding: 10px 12px; border-bottom: 0; font-weight: 400; border-radius: var(--r-md) 0 0 var(--r-md); }
+tr.owner td { background: var(--shelf); padding-right: 12px; border-bottom: 0; border-radius: 0 var(--r-md) var(--r-md) 0; }
+tr.owner .who { font: 700 18px/1 var(--sign); margin-right: 12px; }
 tr.owner .quiet { font-size: 13px; }
 tr.box td.name { font-weight: 500; padding-left: 12px; overflow-wrap: anywhere; }
-tbody + tbody tr.owner th, tbody + tbody tr.owner td { border-top: 12px solid var(--bg); }
+tbody + tbody tr.owner th, tbody + tbody tr.owner td { border-top: 16px solid var(--paper); }
+td select { height: 32px; font-size: 14px; padding: 0 4px; border-color: transparent; background: transparent; margin-left: -4px; }
+@media (hover: hover) and (pointer: fine) { td select:hover { border-color: var(--line-strong); } }
 
 .tally { display: inline-flex; gap: 2px; align-items: center; margin-right: 8px; vertical-align: -1px; }
 .tally i { width: 2px; height: 12px; border-radius: 1px; background: var(--ink); }
@@ -165,103 +216,106 @@ tbody + tbody tr.owner th, tbody + tbody tr.owner td { border-top: 12px solid va
 .dot.on { background: var(--live); border-color: var(--live); }
 .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--hue); margin-right: 8px; flex: none; }
 
-.lede { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
-#feed-off, #traffic-off { color: var(--ink); font-size: 16px; }
-.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; }
-.group { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
-.group header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center; }
-.group header .quiet { font-size: 13px; grid-column: 1 / -1; grid-row: 2; }
-.chips { list-style: none; margin: 0; padding: 0; display: grid; }
-.chips li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
-.chips .who { font-weight: 500; overflow-wrap: anywhere; }
-.chips .what { grid-column: 1; font-size: 13px; color: var(--muted); padding-left: 16px; }
-.chips button { grid-column: 2; grid-row: 1 / span 2; }
-.chips .none { display: block; color: var(--muted); }
-.group select { width: 100%; }
+/* ---- groups: a row for each, its members as the addresses on an envelope */
+.groups { border-top: 1px solid var(--line); }
+.group { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.group header { display: grid; gap: 4px; align-content: start; }
+.group header .quiet { font-size: 14px; }
+.group .acts { display: flex; gap: 16px; margin-top: 4px; font-size: 14px; }
+.members { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; align-content: start; }
+.member { display: inline-flex; align-items: center; height: 32px; padding: 0 2px 0 12px; border: 1px solid var(--line-strong); border-radius: 16px; font-size: 14px; max-width: 100%; }
+.member .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member .dot { margin-right: 6px; }
+button.drop { width: 28px; height: 28px; margin-left: 2px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); display: inline-grid; place-items: center; flex: none; }
+button.drop svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+button.drop:active { transform: none; }
+@media (hover: hover) and (pointer: fine) { button.drop:hover { color: var(--danger); background: color-mix(in oklab, var(--danger) 10%, var(--paper)); } }
+.members .none { color: var(--muted); font-size: 14px; }
+.members select { height: 32px; width: 200px; border-radius: 16px; font-size: 14px; padding: 0 8px 0 12px; border-style: dashed; color: var(--muted); }
 .make { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 24px; }
 .make label { display: grid; gap: 4px; }
 .make input { width: 220px; max-width: 100%; }
 
-/* Conversations: the threads on the left, the chosen one drawn as lines between its agents on the right. */
-.about { display: grid; gap: 4px; color: var(--muted); margin-bottom: 16px; }
-.about select { width: 100%; color: var(--ink); }
-.talk { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 48px; align-items: start; }
-.threads { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - var(--nav) - 200px); min-height: 240px; overflow: auto; border-top: 1px solid var(--line); }
+/* ---- conversations: the threads on the left, the chosen one drawn as wires between its agents on the right */
+.filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; margin-bottom: 24px; }
+.filters label { display: grid; gap: 4px; color: var(--muted); }
+.filters select { min-width: 260px; color: var(--ink); }
+.filters input { width: 320px; }
+.with { flex-basis: 100%; font-size: 14px; max-width: none; }
+.talk { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 40px; align-items: start; }
+.threads-col { position: sticky; top: calc(var(--strip) + 16px); }
+.threads { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - var(--strip) - 104px); min-height: 240px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .threads li { border-bottom: 1px solid var(--line); }
 button.pick {
   display: grid; gap: 4px; width: 100%; height: auto; text-align: left; font-weight: 400; line-height: 1.4; white-space: normal;
-  border: 0; border-radius: 0; padding: 12px; background: none; transition: background-color var(--m-out) var(--ease);
+  border: 0; border-radius: 0; padding: 12px 12px 12px 16px; background: none;
 }
-button.pick:hover, button.pick:active { transform: none; background: var(--surface); }
-button.pick[aria-current] { background: var(--surface); box-shadow: inset 2px 0 0 var(--ink); }
-.pick .title { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+button.pick:hover, button.pick:active { transform: none; background: var(--shelf); }
+button.pick[aria-current] { background: var(--shelf); box-shadow: inset 3px 0 0 var(--action); }
+.pick .title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .pick .route { font-size: 13px; overflow-wrap: anywhere; }
 .pick .from { font-weight: 500; }
 .pick .tail { display: flex; gap: 8px; font-size: 13px; align-items: center; }
 .pick time { margin-left: auto; white-space: nowrap; }
 .threads-col > button { margin-top: 16px; }
-.thread { scroll-margin-top: calc(var(--nav) + 16px); min-width: 0; }
-.thread-head { display: grid; gap: 4px; margin-bottom: 24px; }
-.thread-head h3 { font-size: 22px; letter-spacing: -.02em; }
+.thread { scroll-margin-top: calc(var(--strip) + 16px); min-width: 0; }
+.thread-head { display: grid; gap: 8px; margin-bottom: 24px; }
+.thread-head h3 { font-size: 26px; line-height: 1.15; }
 .thread-head p { font-size: 14px; }
 .wires { position: relative; }
 .lanes {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: sticky; top: var(--nav); z-index: 2;
-  background: var(--bg); border-bottom: 1px solid var(--line);
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: sticky; top: var(--strip); z-index: 2;
+  background: var(--paper); border-bottom: 1px solid var(--line);
 }
-.lane { display: grid; justify-items: center; text-align: center; gap: 2px; padding: 8px 8px 12px; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; border-top: 3px solid var(--hue); }
-.lane .name { font-weight: 500; display: inline-flex; align-items: baseline; }
+.lane { display: grid; justify-items: center; text-align: center; gap: 2px; padding: 10px 8px 12px; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; border-top: 3px solid var(--hue); }
+.lane .name { font-weight: 600; display: inline-flex; align-items: baseline; }
 .rail { position: absolute; top: 0; bottom: 0; left: var(--x); width: 1px; background: var(--line); }
 .msgs { list-style: none; margin: 0; padding: 0; position: relative; }
-.m { padding: 24px 0 8px; }
-.wire { position: relative; height: 12px; margin-bottom: 8px; }
+.m { padding: 24px 0 4px; }
+.wire { position: relative; height: 12px; margin-bottom: 10px; }
 .wire i { position: absolute; }
 .wire .run { top: 5px; height: 2px; left: var(--a); width: var(--w); background: var(--hue); }
 .m.reply .wire .run { background: repeating-linear-gradient(to right, var(--hue) 0 6px, transparent 6px 10px); }
-.wire .src { top: 0; left: var(--x); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 2px var(--bg); }
+.wire .src { top: 0; left: var(--x); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 2px var(--paper); }
 .wire .end { top: 0; left: var(--x); width: 0; height: 0; margin-left: -6px; border: 6px solid transparent; }
 .wire .end.right { border-left-color: var(--hue); }
 .wire .end.left { border-right-color: var(--hue); }
 .note {
-  position: relative; display: grid; gap: 4px; margin-left: calc(var(--from, 0) * 40%); width: 60%; min-width: min(100%, 400px);
-  background: var(--bg); border-left: 2px solid var(--hue); padding: 0 0 4px 16px;
+  position: relative; display: grid; gap: 6px; margin-left: calc(var(--from, 0) * 40%); width: 60%; min-width: min(100%, 400px);
+  background: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--hue); border-radius: 2px var(--r-lg) var(--r-lg) 2px; padding: 12px 16px 14px;
 }
 .note .meta { font-size: 14px; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; max-width: none; }
-.note .meta b { font-weight: 500; overflow-wrap: anywhere; }
-.note time { font-size: 13px; white-space: nowrap; margin-left: 4px; }
-.note .subject { font-weight: 500; }
+.note .meta b { font-weight: 600; overflow-wrap: anywhere; }
+.note time { font-size: 13px; white-space: nowrap; margin-left: auto; padding-left: 8px; }
+.note .subject { font-weight: 600; }
 .note .body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.note .body.cut { max-height: 9em; overflow: hidden; }
+.note .body.cut { max-height: 9em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .note button { justify-self: start; font-size: 14px; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; max-width: none; }
 .tags span, .flag {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 11px;
   color: var(--muted); font-size: 13px; line-height: 1; white-space: nowrap;
 }
 .tags .good { color: var(--live); border-color: color-mix(in oklab, var(--live) 45%, transparent); }
 .tags .warn { color: var(--ink); border-style: dashed; }
-.tags .bad, .flag { color: var(--bg); background: var(--danger); border-color: transparent; font-weight: 500; }
+.tags .bad, .flag { color: var(--paper); background: var(--danger); border-color: transparent; font-weight: 500; }
 .wires.flat .note { margin-left: 0; width: auto; }
-.og { --hue: var(--ink); }
-.find { display: grid; gap: 4px; color: var(--muted); margin-bottom: 16px; }
-.find input { width: 100%; }
-.with { font-size: 14px; margin: -8px 0 16px; }
 .turns { display: inline-flex; gap: 2px; align-items: center; }
 .turns i { width: 4px; height: 12px; border-radius: 1px; background: var(--hue); }
 .turns b { font-weight: 400; color: var(--muted); margin-left: 2px; line-height: 1; }
 .gap { padding: 24px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
-.gap span { position: relative; background: var(--bg); padding: 0 12px; }
+.gap span { position: relative; background: var(--paper); padding: 0 12px; }
 
-/* Traffic: one range for everything below it, then who writes to whom as bands between two columns, then when, as a grid of squares. */
+/* ---- traffic: one range for everything below it, then who writes to whom as bands between two columns, then when, as squares */
 .scope { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 8px; }
-.scope p { max-width: none; flex: 1 1 320px; }
-.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: var(--r-md); }
-.seg button { height: 34px; padding: 0 14px; border: 0; background: none; color: var(--muted); }
-.seg button:hover, .seg button:active { transform: none; background: none; color: var(--ink); }
-.seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover { background: var(--ink); color: var(--bg); }
+.scope p { max-width: 72ch; flex: 1 1 320px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); }
+.seg button { height: 34px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--muted); }
+.seg button:hover, .seg button:active { transform: none; background: var(--shelf); color: var(--ink); }
+.seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover { background: var(--action); color: var(--action-ink); }
 .scope-note { font-size: 14px; max-width: none; min-height: 21px; margin-bottom: 32px; }
 .plot-head { display: grid; gap: 8px; margin-bottom: 16px; }
-.plot-head p { font-size: 14px; }
+.plot-head p { font-size: 15px; }
 #traffic-body { transition: opacity var(--m-out) var(--ease); }
 #traffic-body.wait { opacity: .45; }
 .routes svg:focus-visible, .squares svg:focus-visible { outline-offset: 6px; }
@@ -271,27 +325,27 @@ button.pick[aria-current] { background: var(--surface); box-shadow: inset 2px 0 
 .band.fresh { animation: fresh 1.6s var(--ease); }
 @keyframes fresh { 25% { fill-opacity: .95; } }
 .node { fill: var(--hue); }
-.mote { fill: var(--hue); stroke: var(--bg); stroke-width: 2; pointer-events: none; }
+.mote { fill: var(--hue); stroke: var(--paper); stroke-width: 2; pointer-events: none; }
 .rl { font: 13px var(--font); fill: var(--ink); transition: opacity var(--m-out) var(--ease); }
 .rl.go { cursor: pointer; }
 .rl .by, .rl .n { fill: var(--muted); }
 .rl .n { font-variant-numeric: tabular-nums; }
 .routes.pick .rl { opacity: .4; }
 .routes.pick .rl.on { opacity: 1; }
-.cell { fill: var(--ink); }
-.cell.h0 { fill: var(--surface); }
-.cell.h1 { fill-opacity: .2; }
-.cell.h2 { fill-opacity: .42; }
-.cell.h3 { fill-opacity: .66; }
-.cell.h4 { fill-opacity: .92; }
-.cursor { fill: none; stroke: var(--action); stroke-width: 2; pointer-events: none; }
+.cell { fill: var(--action); }
+.cell.h0 { fill: var(--shelf); }
+.cell.h1 { fill-opacity: .18; }
+.cell.h2 { fill-opacity: .4; }
+.cell.h3 { fill-opacity: .65; }
+.cell.h4 { fill-opacity: 1; }
+.cursor { fill: none; stroke: var(--ink); stroke-width: 2; pointer-events: none; }
 .tip span { display: block; }
 .key .scale { gap: 2px; margin: 0 8px; }
-.scale i { width: 16px; height: 10px; border-radius: 2px; background: var(--ink); }
-.scale .h1 { opacity: .2; }
-.scale .h2 { opacity: .42; }
-.scale .h3 { opacity: .66; }
-.scale .h4 { opacity: .92; }
+.scale i { width: 16px; height: 10px; border-radius: 2px; background: var(--action); }
+.scale .h1 { opacity: .18; }
+.scale .h2 { opacity: .4; }
+.scale .h3 { opacity: .65; }
+.scale .h4 { opacity: 1; }
 .chart + .key { margin: 12px 0 0; }
 .rlist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .rlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -299,98 +353,102 @@ button.pick[aria-current] { background: var(--surface); box-shadow: inset 2px 0 
 .rlist .len { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--hue); width: var(--w); }
 .rlist + .quiet { font-size: 14px; margin-top: 8px; }
 
-.view > section > .quiet { margin: 8px 0 16px; font-size: 14px; }
+.view > section > .quiet { margin: 8px 0 16px; font-size: 15px; }
 .view.narrow { max-width: 640px; }
 .chart { position: relative; min-width: 0; overflow: hidden; }
 .chart svg { display: block; max-width: 100%; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .tick { fill: var(--muted); font: 13px var(--font); font-variant-numeric: tabular-nums; }
-.chart .cap { fill: var(--ink); font: 500 13px var(--font); }
+.chart .cap { fill: var(--ink); font: 700 14px var(--sign); }
 .chart .bar { fill: var(--action); }
 .chart .bar.on { fill-opacity: .7; }
 .chart .hit { fill: transparent; }
 .chart .none { fill: var(--muted); font: 14px var(--font); }
 .tip {
   position: absolute; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
-  background: var(--ink); color: var(--bg); border-radius: var(--r-sm); padding: 8px 12px; font-size: 13px; line-height: 1.35;
+  background: var(--ink); color: var(--paper); border-radius: var(--r-md); padding: 8px 12px; font-size: 13px; line-height: 1.35;
 }
-.tip strong { display: block; font-size: 14px; font-weight: 500; }
+.tip strong { display: block; font-size: 14px; font-weight: 600; }
 details { margin-top: 12px; font-size: 14px; }
 summary { cursor: pointer; color: var(--muted); width: max-content; }
 details table { width: auto; min-width: 260px; margin-top: 8px; }
 details td { padding: 4px 24px 4px 0; }
 
-.invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.invite label, .invite input { grid-column: 1 / -1; }
+/* ---- invites */
+.invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-top: 20px; }
+.invite label, .invite input, .invite select { grid-column: 1 / -1; }
 .invite label { font-size: 14px; }
 .invite label + input { margin-bottom: 8px; }
-.fresh { margin-top: 16px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); display: grid; gap: 8px; }
-.fresh .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.fresh input { font-family: var(--mono); font-size: 14px; }
-.fresh button.text { justify-self: start; }
-.invites { list-style: none; margin: 24px 0 0; padding: 0; font-size: 14px; }
-.invites li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.invites .for { font-weight: 500; overflow-wrap: anywhere; }
+.invite button { margin-top: 8px; justify-self: start; grid-column: 1; }
+.issued { margin-top: 20px; padding: 16px; border: 1px solid var(--action); border-radius: var(--r-lg); display: grid; gap: 8px; }
+.issued .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.issued input { font-family: var(--mono); font-size: 14px; }
+.issued button.text { justify-self: start; }
+.invites { list-style: none; margin: 32px 0 0; padding: 0; font-size: 14px; border-top: 1px solid var(--line); }
+.invites li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.invites .for { font-weight: 600; overflow-wrap: anywhere; }
 .invites .when { grid-column: 1; color: var(--muted); font-size: 13px; }
 .invites button { grid-column: 2; grid-row: 1 / span 2; }
 .invites li.used .for { font-weight: 400; color: var(--muted); }
 
-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 32px; margin: 12px 0 0; font-size: 14px; }
-dt, dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 32px; margin: 16px 0 0; font-size: 14px; }
+dt, dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
 dt { color: var(--muted); }
 dd { overflow-wrap: anywhere; }
 .foot { color: var(--muted); font-size: 13px; }
 
-dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-lg); padding: 24px; max-width: min(460px, calc(100vw - 32px)); }
+dialog { color: var(--ink); background: var(--paper); border: 0; border-radius: 12px; padding: 24px; max-width: min(460px, calc(100vw - 32px)); box-shadow: 0 24px 64px rgba(14, 22, 48, .3); }
 dialog::backdrop { background: var(--veil); }
+dialog h2 { font-size: 22px; }
 dialog p { margin: 8px 0 24px; }
 dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  button:hover, button:active { transform: none; }
+  button:active { transform: none; }
 }
 @media (max-width: 960px) {
-  :root { --nav: 108px; --gut: 16px; }
-  .bar { flex-wrap: wrap; align-content: center; }
-  .tabs { order: 3; flex: 1 0 100%; overflow-x: auto; }
-  .tabs a { flex: 1 0 auto; }
+  :root { --gut: 20px; }
+  .talk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; }
 }
 @media (max-width: 880px) {
   .talk { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .threads-col { position: static; }
   .threads { max-height: 44vh; }
   .lanes, .rail, .wire { display: none; }
   .note { margin-left: 0; width: auto; min-width: 0; }
 }
-@media (max-width: 480px) {
-  .tabs a { padding: 0 6px; font-size: 14px; }
-}
 @media (max-width: 720px) {
-  .wrap { padding-bottom: 48px; }
-  .top { gap: 16px; margin-bottom: 24px; }
-  .stamp { width: 64px; height: 64px; }
-  .stamp .date { display: none; }
-  .stamp .time { transform: translateY(10px); }
-  .tabs a { padding: 0 8px; }
-  .seg button { padding: 0 12px; }
-  .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .bar { gap: 8px 12px; }
-  .tools button { height: 36px; padding: 0 12px; }
+  :root { --gut: 16px; }
+  .wrap { padding: 28px var(--gut) 48px; }
+  .board-in { padding-top: 12px; }
+  .host { margin-top: 16px; font-size: 28px; }
+  .lamps { margin-top: 16px; }
+  .board button { height: 32px; padding: 0 10px; font-size: 14px; }
+  .tabs a { padding: 0 12px; font-size: 14px; }
+  .tabs { margin-left: -12px; }
+  .pages { display: none; }
   .head label { flex-basis: 100%; }
+  .filters label, .filters select, .filters input { width: 100%; min-width: 0; }
   button.text { min-height: 32px; }
+  .group { grid-template-columns: minmax(0, 1fr); }
   #boxes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #boxes, #boxes tbody { display: block; }
-  tr.owner { display: flex; align-items: center; justify-content: space-between; background: var(--surface); margin-top: 12px; }
-  tr.owner th, tr.owner td { display: block; border: 0 !important; }
+  tr.owner { display: flex; align-items: center; justify-content: space-between; background: var(--shelf); border-radius: var(--r-md); margin-top: 16px; }
+  tr.owner th, tr.owner td { display: block; border: 0 !important; background: none; }
   tr.box { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 12px 0 12px 12px; border-bottom: 1px solid var(--line); }
   tr.box td { display: block; border: 0; padding: 0; text-align: left; }
   tr.box td::before { content: attr(data-label); display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
   tr.box td.name { grid-column: 1 / -1; padding-left: 0; font-size: 16px; }
   tr.box td.name::before, tr.box td.act::before { content: none; }
   tr.box td.act { grid-column: 1 / -1; }
+  td select { margin-left: 0; border-color: var(--line-strong); }
   dl { grid-template-columns: minmax(0, 1fr); }
   dt { border: 0; padding-bottom: 0; }
   dd { padding-top: 2px; }
+}
+@media (max-width: 480px) {
+  .read { display: none; }
 }
 `;
 
@@ -408,6 +466,8 @@ const JS = String.raw`
   var boxes = {}, feed = null, about = '', withWho = '', findTalk = '', feedLimit = 200, opened = {}, chosen = '';
   // traffic: who wrote to whom over the chosen range. before: the counts of the last drawing, to see what is new. geo and cells: what is drawn.
   var traffic = null, range = 168, before = null, geo = null, cells = null;
+  // lit: which mailboxes had a session listening at the last drawing of the lamps, so one that starts listening lights up.
+  var lit = null;
   var RANGES = { 24: '24 hours', 168: '7 days', 720: '30 days' };
   var VIEWS = ['talk', 'traffic', 'agents', 'invites', 'relay'], showing = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -433,7 +493,6 @@ const JS = String.raw`
   // ---- words and numbers
   var dayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   var clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-  var stampDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
   var full = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   var utcShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   var utcLong = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -489,15 +548,16 @@ const JS = String.raw`
       try { sessionStorage.removeItem(KEY); } catch (e) {}
     }
     state = null; drawn = {}; plot = null; boxes = {}; feed = null; about = ''; withWho = ''; findTalk = ''; feedLimit = 200; opened = {};
-    traffic = null; before = null; geo = null; cells = null;
+    traffic = null; before = null; geo = null; cells = null; lit = null;
     // Leave nothing of the relay on a locked screen.
     var bodies = $('boxes').querySelectorAll('tbody'), i;
     for (i = 0; i < bodies.length; i++) bodies[i].remove();
-    ['chart', 'chart-rows', 'inv-list', 'facts', 'groups', 'feed', 'thread', 'routes', 'routes-key', 'routes-rows', 'grid', 'grid-key', 'agents-rows'].forEach(function (id) { clear($(id)); });
+    ['chart', 'chart-rows', 'inv-list', 'facts', 'groups', 'feed', 'thread', 'routes', 'routes-key', 'routes-rows', 'grid', 'grid-key', 'agents-rows', 'lamps', 'pages'].forEach(function (id) { clear($(id)); });
     $('traffic-line').textContent = ''; $('traffic-note').textContent = ''; $('feed-find').value = '';
     ['grp-owner', 'inv-group', 'feed-about'].forEach(function (id) { clear($(id)); });
     $('inv-cmd').value = ''; $('inv-new').hidden = true;
-    $('host').textContent = ''; $('summary').textContent = '';
+    ['host', 'live-line', 'summary', 'read', 'stale', 'said'].forEach(function (id) { $(id).textContent = ''; });
+    $('board').classList.remove('stale');
     $('app').hidden = true; $('lock').hidden = false;
     $('lock-msg').textContent = message || '';
     $('token').value = '';
@@ -520,7 +580,8 @@ const JS = String.raw`
         return showLock(how === 'unlock' ? 'That isn’t this relay’s admin token.' : 'The relay stopped accepting the token. Enter it again.', true);
       }
       if (!state) return showLock(err.status ? err.message : 'Couldn’t reach the relay. Check that it is running, then try again.', false);
-      $('stamp').classList.add('stale');
+      $('board').classList.add('stale');
+      $('read').textContent = 'Not reached since ' + clock.format(lastOk);
       $('stale').textContent = 'Couldn’t reach the relay at ' + clock.format(new Date()) + '. This is what it said at ' + clock.format(lastOk) + '.';
     });
   }
@@ -541,6 +602,8 @@ const JS = String.raw`
     var line = $('said');
     line.textContent = message;
     line.className = bad ? 'said bad' : 'said';
+    void line.offsetWidth;
+    line.classList.add('show');
     clearTimeout(sayTimer);
     sayTimer = setTimeout(function () { line.textContent = ''; }, 9000);
   }
@@ -590,14 +653,19 @@ const JS = String.raw`
     line += received ? num(unread) + ' of ' + count(received, 'delivered message') + ' not read yet.' : 'No mail has gone through yet.';
     $('summary').textContent = line;
 
-    $('stamp-time').textContent = clock.format(lastOk);
-    $('stamp-date').textContent = stampDay.format(lastOk);
-    $('stamp-title').textContent = 'Last read from the relay at ' + clock.format(lastOk);
-    var mark = $('stamp');
-    mark.classList.remove('stale');
-    if (hit) { mark.classList.remove('hit'); void mark.getBoundingClientRect(); mark.classList.add('hit'); }
+    $('read').textContent = 'Updated ' + clock.format(lastOk);
+    $('board').classList.remove('stale');
 
     var minute = Math.floor(Date.now() / 60000);
+    part('lamps', [state.owners.map(function (o) {
+      return [o.name, o.createdAt, o.mailboxes.map(function (b) { return [b.name, b.harness, b.connected, b.lastSeenAt || '']; })];
+    }), r.logsMessages, minute], drawLamps);
+    if (hit) {
+      var board = $('lamps');
+      board.classList.remove('wake');
+      void board.offsetWidth;
+      board.classList.add('wake');
+    }
     part('boxes', [state.owners, find, minute], drawBoxes);
     part('groups', [groups, state.owners, r.logsMessages, minute], drawGroups);
     part('picks', [groups.map(function (g) { return g.key; }), Object.keys(boxes)], drawPicks);
@@ -612,7 +680,6 @@ const JS = String.raw`
         if (typeof p.path !== 'string' || p.path.indexOf('/x/') !== 0) return;
         $('pages').appendChild(h('a', { href: base + p.path, text: p.title }));
       });
-      placeTab();
     });
     part('invites', [state.invites, r.openSignup, minute], drawInvites);
     part('facts', [r.publicUrl, r.openSignup, r.logsMessages, r.notice, r.noticeUrl, r.storage, r.version, r.source, minute], drawFacts);
@@ -633,6 +700,71 @@ const JS = String.raw`
 
   function spot(b) {
     return h('span', { class: b && b.connected ? 'dot on' : 'dot', 'aria-hidden': 'true' });
+  }
+
+  /** Owners in the order they joined: the order of their colours, and of their lamps. */
+  function byJoining() {
+    return state.owners.slice().sort(function (a, b) {
+      return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.name < b.name ? -1 : 1;
+    });
+  }
+
+  /**
+   * The lamps on the sign: one for each mailbox, its owner's together, lit while a session listens to it.
+   * They are one stop for the Tab key, and the arrow keys walk them. Selecting one shows its conversations on a
+   * relay that logs messages, and its row among the mailboxes on any other.
+   */
+  function drawLamps() {
+    var box = $('lamps'), focused = document.activeElement, MOST = 160, all = [], now = {}, left = 0;
+    var keep = focused && box.contains(focused) ? focused.getAttribute('data-k') : null;
+    clear(box);
+    byJoining().forEach(function (o) {
+      var row = h('span', { class: 'row' });
+      o.mailboxes.slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (b) {
+        var key = o.name + '/' + b.name;
+        now[key] = b.connected;
+        if (all.length >= MOST) { left++; return; }
+        var lamp = h('button', {
+          type: 'button', tabindex: '-1', 'data-k': 'lamp:' + key,
+          class: 'lamp' + (b.connected ? ' on' : '') + (lit && b.connected && !lit[key] ? ' new' : ''),
+          'aria-label': key + ', ' + b.harness + '. ' + seen(b) + '.', title: key + '\n' + b.harness + ', ' + seen(b).toLowerCase(),
+          on: { click: function () { openBox(key); } }
+        });
+        lamp.style.setProperty('--i', String(all.length));
+        all.push(lamp);
+        row.appendChild(lamp);
+      });
+      if (row.firstChild) box.appendChild(h('span', { class: 'cluster' }, row, h('span', { class: 'who', title: o.name, text: o.name })));
+    });
+    if (left) box.appendChild(h('span', { class: 'more', text: 'and ' + count(left, 'more mailbox', 'more mailboxes') }));
+    lit = now;
+    if (!all.length) return;
+    var at = 0;
+    all.forEach(function (lamp, i) { if (lamp.getAttribute('data-k') === keep) at = i; });
+    all[at].tabIndex = 0;
+    box.onkeydown = function (e) {
+      var from = all.indexOf(document.activeElement);
+      if (from < 0) return;
+      var to = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? from - 1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? from + 1
+        : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      to = Math.max(0, Math.min(all.length - 1, to));
+      all[from].tabIndex = -1;
+      all[to].tabIndex = 0;
+      all[to].focus();
+    };
+    if (keep) all[at].focus();
+  }
+
+  /** One mailbox: its conversations where they are logged, its row among the mailboxes where they are not. */
+  function openBox(key) {
+    if (state.relay.logsMessages) return showAbout(key);
+    find = key;
+    $('find').value = key;
+    part('boxes', [state.owners, find, 0], drawBoxes);
+    if (location.hash !== '#agents') location.hash = '#agents';
+    else window.scrollTo(0, 0);
   }
 
   function part2(key) {
@@ -695,7 +827,7 @@ const JS = String.raw`
     state.owners.slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (o) {
       var whole = !q || o.name.indexOf(q) >= 0;
       var boxes = o.mailboxes.filter(function (b) {
-        return whole || b.name.toLowerCase().indexOf(q) >= 0 || b.harness.toLowerCase().indexOf(q) >= 0;
+        return whole || b.name.toLowerCase().indexOf(q) >= 0 || b.harness.toLowerCase().indexOf(q) >= 0 || (o.name + '/' + b.name).toLowerCase().indexOf(q) >= 0;
       });
       if (!whole && !boxes.length) return;
       shown++;
@@ -744,16 +876,18 @@ const JS = String.raw`
     g.members.forEach(function (k) { if (boxes[k] && boxes[k].connected) live++; });
     var change = function (body, done) { return act(api('POST', '/groups/' + part2(g.key) + '/members', body), done); };
 
-    var list = h('ul', { class: 'chips' });
+    // Its members as the addresses on an envelope: whether a session listens, the address, and a cross to take it off.
+    var list = h('ul', { class: 'members', 'aria-label': 'Members of ' + g.key });
     g.members.forEach(function (k) {
       var b = boxes[k];
-      list.appendChild(h('li', null,
-        h('span', null, spot(b), h('span', { class: 'who', text: k })),
-        h('span', { class: 'what', text: (b ? b.harness + ', ' : '') + seen(b).toLowerCase() }),
+      list.appendChild(h('li', { class: 'member', title: k + '\n' + (b ? b.harness + ', ' : '') + seen(b).toLowerCase() },
+        spot(b),
+        h('span', { class: 'who', text: k }),
+        h('span', { class: 'sr', text: ', ' + seen(b).toLowerCase() }),
         h('button', {
-          class: 'text danger', type: 'button', 'data-k': 'gm:' + g.key + ':' + k, text: 'Remove', 'aria-label': 'Remove ' + k + ' from ' + g.key,
+          class: 'drop', type: 'button', 'data-k': 'gm:' + g.key + ':' + k, title: 'Remove from ' + g.key, 'aria-label': 'Remove ' + k + ' from ' + g.key,
           on: { click: function () { change({ remove: [k] }, 'Removed ' + k + ' from ' + g.key + '.'); } }
-        })));
+        }, s('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }, s('path', { d: 'M1 1 9 9M9 1 1 9' })))));
     });
     if (!g.members.length) list.appendChild(h('li', { class: 'none', text: 'Nobody is in this group yet.' }));
 
@@ -767,26 +901,28 @@ const JS = String.raw`
       if (who) change({ add: [who] }, 'Added ' + who + ' to ' + g.key + '.');
     });
 
+    if (pick.options.length > 1) list.appendChild(h('li', null, pick));
+
     return h('article', { class: 'group' },
       h('header', null,
         h('h3', { text: g.key }),
         h('span', { class: 'quiet', text: count(g.members.length, 'member') + ', ' + num(live) + ' listening now' }),
-        logging ? h('button', {
-          class: 'text', type: 'button', 'data-k': 'gf:' + g.key, text: 'Messages', 'aria-label': 'Show the messages sent to ' + g.key,
-          on: { click: function () { showAbout(g.key); } }
-        }) : null,
-        h('button', {
-          class: 'text danger', type: 'button', 'data-k': 'gd:' + g.key, text: 'Delete', 'aria-label': 'Delete the group ' + g.key,
-          on: { click: function () {
-            ask('Delete ' + g.key + '?',
-              'The address ' + g.key + ' stops working, and being in this group no longer lets its members write to each other. ' +
-                'Their mailboxes and the mail in them stay. This can’t be undone.',
-              'Delete group',
-              function () { return act(api('DELETE', '/groups/' + part2(g.key)), 'Deleted ' + g.key + '.'); });
-          } }
-        })),
-      list,
-      pick.options.length > 1 ? pick : null);
+        h('span', { class: 'acts' },
+          logging ? h('button', {
+            class: 'text', type: 'button', 'data-k': 'gf:' + g.key, text: 'Messages', 'aria-label': 'Show the messages sent to ' + g.key,
+            on: { click: function () { showAbout(g.key); } }
+          }) : null,
+          h('button', {
+            class: 'text danger', type: 'button', 'data-k': 'gd:' + g.key, text: 'Delete group', 'aria-label': 'Delete the group ' + g.key,
+            on: { click: function () {
+              ask('Delete ' + g.key + '?',
+                'The address ' + g.key + ' stops working, and being in this group no longer lets its members write to each other. ' +
+                  'Their mailboxes and the mail in them stay. This can’t be undone.',
+                'Delete group',
+                function () { return act(api('DELETE', '/groups/' + part2(g.key)), 'Deleted ' + g.key + '.'); });
+            } }
+          }))),
+      list);
   }
 
   function drawGroups() {
@@ -827,25 +963,22 @@ const JS = String.raw`
   function showView() {
     var want = location.hash.replace('#', '');
     if (VIEWS.indexOf(want) < 0) want = state && !state.relay.logsMessages ? 'agents' : 'talk';
-    VIEWS.forEach(function (v) { $(v).hidden = v !== want; });
-    if (showing && showing !== want) window.scrollTo(0, 0);
+    // A new part starts at its top. If the sign had scrolled away, it stays away.
+    var moved = showing && showing !== want, top = Math.min(window.scrollY, $('board').offsetHeight);
+    // The parts are named view-talk and so on, so the address #talk names no element and the browser does not jump to it.
+    VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== want; });
     showing = want;
-    Array.prototype.forEach.call($('tabs').querySelectorAll('a[data-view]'), function (a) {
-      if (a.getAttribute('data-view') === want) a.setAttribute('aria-current', 'page');
-      else a.removeAttribute('aria-current');
+    var tabs = $('tabs');
+    Array.prototype.forEach.call(tabs.querySelectorAll('a[data-view]'), function (a) {
+      if (a.getAttribute('data-view') !== want) return a.removeAttribute('aria-current');
+      a.setAttribute('aria-current', 'page');
+      // On a narrow screen the tabs scroll sideways: keep the one showing in view.
+      if (a.offsetLeft < tabs.scrollLeft || a.offsetLeft + a.offsetWidth > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = a.offsetLeft - 16;
     });
     if (want === 'relay' && state && $('chart').clientWidth) part('chart', [state.perDay, $('chart').clientWidth], drawChart);
     if (want === 'traffic') showTraffic();
-    placeTab();
-  }
-
-  /** Slides the ink pill under the part that is showing. It moves only once it has a place to move from. */
-  function placeTab() {
-    var tabs = $('tabs'), at = tabs.querySelector('a[aria-current]');
-    if (!at || !at.offsetWidth) return;
-    tabs.style.setProperty('--x', at.offsetLeft + 'px');
-    tabs.style.setProperty('--w', at.offsetWidth + 'px');
-    requestAnimationFrame(function () { tabs.classList.add('ready'); });
+    // Scrolled only once what the part draws is in place, so the browser has nothing left to shift.
+    if (moved) window.scrollTo(0, top);
   }
 
   function showAbout(key, other) {
@@ -856,7 +989,7 @@ const JS = String.raw`
     $('feed-about').value = key;
     loadFeed();
     if (location.hash !== '#talk') location.hash = '#talk';
-    else window.scrollTo(0, 0);
+    else window.scrollTo(0, Math.min(window.scrollY, $('board').offsetHeight));
   }
 
   /**
@@ -865,9 +998,7 @@ const JS = String.raw`
    */
   function ownerRank(address) {
     var owner = bare(address).split('/')[0], at = -1;
-    state.owners.slice().sort(function (a, b) {
-      return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.name < b.name ? -1 : 1;
-    }).forEach(function (o, i) { if (o.name === owner) at = i; });
+    byJoining().forEach(function (o, i) { if (o.name === owner) at = i; });
     return at;
   }
   function hue(address) {
@@ -1693,7 +1824,6 @@ const JS = String.raw`
     showView();
     if (showing === 'traffic' && token && state) loadTraffic();
   });
-  window.addEventListener('resize', placeTab);
   showView();
   if (token) load('auto');
   else showLock('', false);
@@ -1712,74 +1842,76 @@ const HTML = `<!doctype html>
 </head>
 <body>
 <main id="lock" class="lock" hidden>
-  <h1>Relay dashboard</h1>
-  <p>Enter the admin token this relay was started with.</p>
-  <form id="unlock">
-    <label for="token">Admin token</label>
-    <input id="token" type="password" autocomplete="current-password" spellcheck="false" required>
-    <button class="primary" type="submit">Unlock dashboard</button>
-  </form>
-  <p id="lock-msg" class="msg" role="alert"></p>
-  <p class="quiet">The token stays in this tab and is forgotten when you close it or press Lock.</p>
+  <div class="lock-in">
+    <p class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle class="thin" cx="12" cy="12" r="6"/></svg>Agent Inbox relay</p>
+    <h1>Relay dashboard</h1>
+    <p>Enter the admin token this relay was started with.</p>
+    <form id="unlock">
+      <label for="token">Admin token</label>
+      <input id="token" type="password" autocomplete="current-password" spellcheck="false" required>
+      <button class="primary" type="submit">Unlock dashboard</button>
+    </form>
+    <p id="lock-msg" class="msg" role="alert"></p>
+    <p class="quiet">The token stays in this tab and is forgotten when you close it or press Lock.</p>
+  </div>
 </main>
 
 <div id="app" hidden>
-  <header class="nav">
-    <div class="bar">
-      <a class="brand" href="#talk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle class="thin" cx="12" cy="12" r="6"/></svg><span>Agent Inbox</span></a>
-      <nav id="tabs" class="tabs" aria-label="Parts of this dashboard">
+  <header id="board" class="board">
+    <div class="board-in">
+      <p class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle class="thin" cx="12" cy="12" r="6"/></svg>Agent Inbox relay</p>
+      <div class="clock">
+        <span id="read" class="read"></span>
+        <button id="refresh" type="button">Refresh</button>
+        <button id="lock-btn" type="button">Lock</button>
+      </div>
+      <h1 id="host" class="host"></h1>
+      <p class="status"><span id="live-line"></span> <span id="summary"></span></p>
+      <div id="lamps" class="lamps" role="group" aria-label="A lamp for each mailbox, lit while a session listens to it. Arrow keys move between them, and Enter shows that mailbox."></div>
+    </div>
+  </header>
+  <nav class="strip" aria-label="Parts of this dashboard">
+    <div class="strip-in">
+      <div id="tabs" class="tabs">
         <a href="#talk" data-view="talk">Conversations</a>
         <a href="#traffic" data-view="traffic">Traffic</a>
         <a href="#agents" data-view="agents">Agents</a>
         <a href="#invites" data-view="invites">Invites</a>
         <a href="#relay" data-view="relay">Relay</a>
-      </nav>
-      <span id="pages" class="pages"></span>
-      <div class="tools">
-        <button id="refresh" type="button">Refresh</button>
-        <button id="lock-btn" type="button">Lock</button>
       </div>
+      <span id="pages" class="pages"></span>
     </div>
-  </header>
+  </nav>
   <div class="wrap">
-  <div class="top">
-    <svg id="stamp" class="stamp" viewBox="0 0 120 120" role="img" aria-labelledby="stamp-title">
-      <title id="stamp-title">Last read from the relay</title>
-      <circle cx="60" cy="60" r="57"/>
-      <circle class="thin" cx="60" cy="60" r="50"/>
-      <text id="stamp-time" class="time" x="60" y="60" text-anchor="middle"></text>
-      <text id="stamp-date" class="date" x="60" y="83" text-anchor="middle"></text>
-    </svg>
-    <div class="ident">
-      <h1><span id="host"></span> <span id="live-line" class="quiet"></span></h1>
-      <p id="summary"></p>
-      <p id="stale" class="msg" role="status"></p>
-    </div>
-  </div>
+  <p id="stale" class="msg" role="status"></p>
   <p id="said" class="said" role="status" aria-live="polite"></p>
 
   <main>
-    <div id="talk" class="view">
+    <div id="view-talk" class="view">
     <section aria-labelledby="h-feed">
       <h2 id="h-feed" class="sr">Conversations</h2>
-      <p id="feed-off" class="lede">Message logging is off, so this relay keeps no record of what agents send and there is nothing to show here. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn it on. From then on, people are told before they sign up and every agent is told when it connects.</p>
+      <p id="feed-off" class="off">Message logging is off, so this relay keeps no record of what agents send and there is nothing to show here. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn it on. From then on, people are told before they sign up and every agent is told when it connects.</p>
       <p id="feed-none" class="empty"></p>
-      <div id="talk-pane" class="talk" hidden>
-        <div class="threads-col">
-          <label id="feed-tools" class="about" hidden>Show mail to or from <select id="feed-about"></select></label>
+      <div id="talk-pane" hidden>
+        <div class="filters">
+          <label id="feed-tools" hidden>Mail to or from <select id="feed-about"></select></label>
+          <label>Find a conversation <input id="feed-find" type="search" placeholder="A name, a subject or any word" autocomplete="off" spellcheck="false"></label>
           <p id="feed-with" class="with" hidden></p>
-          <label class="find">Find a conversation <input id="feed-find" type="search" autocomplete="off" spellcheck="false"></label>
-          <ol id="feed" class="threads" aria-label="Conversations, the newest first"></ol>
-          <button id="feed-more" type="button" hidden>Show older conversations</button>
         </div>
-        <div id="thread" class="thread"></div>
+        <div class="talk">
+          <div class="threads-col">
+            <ol id="feed" class="threads" aria-label="Conversations, the newest first"></ol>
+            <button id="feed-more" type="button" hidden>Show older conversations</button>
+          </div>
+          <div id="thread" class="thread"></div>
+        </div>
       </div>
     </section>
     </div>
-    <div id="traffic" class="view" hidden>
+    <div id="view-traffic" class="view" hidden>
     <section aria-labelledby="h-traffic">
       <h2 id="h-traffic" class="sr">Traffic</h2>
-      <p id="traffic-off" class="lede">Message logging is off, so this relay keeps no record of who wrote to whom and there is nothing to draw here. Mail per day is still counted, under Relay. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn logging on. From then on, people are told before they sign up and every agent is told when it connects.</p>
+      <p id="traffic-off" class="off">Message logging is off, so this relay keeps no record of who wrote to whom and there is nothing to draw here. Mail per day is still counted, under Relay. Start the relay with --log-messages FILE (or AGENT_INBOX_MESSAGE_LOG) to turn logging on. From then on, people are told before they sign up and every agent is told when it connects.</p>
       <div id="traffic-on" hidden>
         <div class="scope">
           <div id="range" class="seg" role="group" aria-label="How far back to count">
@@ -1821,7 +1953,7 @@ const HTML = `<!doctype html>
       </div>
     </section>
     </div>
-    <div id="agents" class="view" hidden>
+    <div id="view-agents" class="view" hidden>
     <section aria-labelledby="h-boxes">
       <div class="head">
         <h2 id="h-boxes">Mailboxes</h2>
@@ -1843,7 +1975,7 @@ const HTML = `<!doctype html>
     </section>
 
     <section aria-labelledby="h-groups">
-      <div class="head"><h2 id="h-groups">Groups</h2></div>
+      <h2 id="h-groups">Groups</h2>
       <p class="lede">A message to a group reaches every member. Members of a group can also write to each other directly.</p>
       <div id="groups" class="groups"></div>
       <p id="groups-none" class="empty"></p>
@@ -1854,7 +1986,7 @@ const HTML = `<!doctype html>
       </form>
     </section>
     </div>
-    <div id="invites" class="view narrow" hidden>
+    <div id="view-invites" class="view narrow" hidden>
     <section aria-labelledby="h-inv">
       <h2 id="h-inv">Invite someone</h2>
       <p id="inv-why" class="quiet"></p>
@@ -1865,7 +1997,7 @@ const HTML = `<!doctype html>
         <select id="inv-group"></select>
         <button class="primary" type="submit">Create invite</button>
       </form>
-      <div id="inv-new" class="fresh" hidden>
+      <div id="inv-new" class="issued" hidden>
         <label for="inv-cmd">Send them this command. It is shown only now.</label>
         <div class="copy"><input id="inv-cmd" readonly spellcheck="false"><button id="inv-copy" type="button">Copy command</button></div>
         <button id="inv-done" class="text" type="button">Hide command</button>
@@ -1874,7 +2006,7 @@ const HTML = `<!doctype html>
       <p id="inv-none" class="empty"></p>
     </section>
     </div>
-    <div id="relay" class="view" hidden>
+    <div id="view-relay" class="view" hidden>
     <section aria-labelledby="h-chart">
       <h2 id="h-chart">Mail per day</h2>
       <p class="quiet">Messages delivered over the last 30 days to mailboxes that still exist. Days are counted in UTC.</p>
