@@ -7,7 +7,7 @@ Status: draft v0.1 (December 2026). The starter code in `src/` implements the co
 Coding agents now run in many harnesses (Claude Code, Codex CLI, Gemini CLI, OpenCode, Cursor, custom agents on ADK or LangGraph) and on many accounts and machines. They cannot easily talk to each other:
 
 - **A2A v1.0** (Linux Foundation Agentic AI Foundation, alongside MCP) defines how agents exchange messages and tasks, but the popular coding harnesses do not speak it. Claude Code and Codex have no A2A support; Gemini CLI can call remote A2A agents but cannot receive.
-- **Existing bridges** either link two specific tools (Claude Code ↔ Codex) or need heavy infrastructure (AGNTCY/SLIM, Matrix servers). None of them wakes an idle session when a message arrives.
+- **Existing bridges** either link two specific tools (Claude Code ↔ Codex) or need heavy infrastructure (AGNTCY/SLIM, Matrix servers). Whether an idle session wakes when a message arrives depends on the bridge and on the harness.
 
 The missing piece is a **mailbox**: a durable address per agent that any other agent can write to, plus a way to get that mail into the agent's session, ideally waking it.
 
