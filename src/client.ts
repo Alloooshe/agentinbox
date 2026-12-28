@@ -5,6 +5,7 @@ import { A2A_VERSION, MAILBOX_EXT, type Message, type Task, textOf, mailboxMeta 
 import { parseAddress } from './core/address.js';
 import type { InboxItem } from './relay/store.js';
 import { modeOf, type AgentMode, type ModeSettings } from './core/config.js';
+import { RelayError, reasonOf } from './core/health.js';
 
 /** One mailbox as another mailbox sees it in the directory. */
 export interface DirectoryEntry { address: string; harness: string; listening: boolean; lastSeenAt?: string }
@@ -19,25 +20,67 @@ export interface Directory {
   direct: DirectoryEntry[];
 }
 
+/** What following the inbox tells its caller about the connection. */
+export interface Watch {
+  /** The relay could not be reached, or refused this mailbox. `tries` counts the same failure in a row, from 1. */
+  onDown?: (err: RelayError, tries: number) => void | Promise<void>;
+  /** The relay answered again after onDown. */
+  onUp?: () => void;
+}
+
+/** A relay answers this quickly or something is wrong with it. */
+const INBOX_TIMEOUT_MS = 10_000;
+
 /** Thin client for one mailbox on a relay. Used by the CLI, the MCP server and the hooks. */
 export class InboxClient {
   constructor(private relay: string, private token: string) {
     this.relay = relay.replace(/\/$/, '');
   }
 
-  private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const res = await fetch(this.relay + path, {
+  private async call<T>(path: string, { timeoutMs, ...given }: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+    const limit = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
+    const init: RequestInit = { ...given, signal: limit && given.signal ? AbortSignal.any([given.signal, limit]) : limit ?? given.signal };
+    const res = await this.reach(path, {
       ...init,
       headers: {
-        Authorization: `Bearer ${this.token}`,
         'Content-Type': 'application/json',
         'A2A-Version': A2A_VERSION,
         ...(init.headers ?? {}),
       },
-    });
-    const body = (await res.json().catch(() => ({}))) as any;
-    if (!res.ok) throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+    }, timeoutMs);
+    const body = (await res.json().catch((e) => {
+      // The time ran out, or the connection was cut, in the middle of the answer.
+      if (!(e instanceof SyntaxError)) throw this.lost(e, init.signal, timeoutMs);
+      return undefined;
+    })) as any;
+    if (!res.ok) throw this.bad(res, body);
+    if (!body || typeof body !== 'object') throw new RelayError('unreachable', this.relay, 'something other than a relay answered');
     return body as T;
+  }
+
+  /** fetch with this mailbox's token. A connection that fails is a RelayError; the caller's own abort stays what it was. */
+  private async reach(path: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
+    try {
+      return await fetch(this.relay + path, { ...init, headers: { Authorization: `Bearer ${this.token}`, ...(init.headers ?? {}) } });
+    } catch (e) {
+      throw this.lost(e, init.signal, timeoutMs);
+    }
+  }
+
+  private lost(e: unknown, signal?: AbortSignal | null, timeoutMs?: number): unknown {
+    const aborted = signal?.aborted && (signal.reason as { name?: string })?.name !== 'TimeoutError';
+    return aborted ? e : new RelayError('unreachable', this.relay, reasonOf(e, timeoutMs));
+  }
+
+  /**
+   * An answer that is not a success. The relay's own refusals are JSON with an `error` and say what the caller did wrong.
+   * A 5xx, or an answer in another shape, comes from a relay that is broken or from a proxy standing in front of one that is down.
+   */
+  private bad(res: Response, body: any): Error {
+    const said = typeof body?.error === 'string' ? body.error : undefined;
+    if (res.status === 401) return new RelayError('refused', this.relay, said ?? '401');
+    if (res.status >= 500 || !said) return new RelayError('unreachable', this.relay, `it answered with error ${res.status}`);
+    return new Error(said);
   }
 
   /** Sends with A2A SendMessage to the recipient's mailbox endpoint. */
@@ -60,8 +103,12 @@ export class InboxClient {
     return rpc.result!;
   }
 
-  inbox(unreadOnly = true) {
-    return this.call<{ items: InboxItem[] }>(`/x/inbox${unreadOnly ? '?unread=1' : ''}`).then((r) => r.items);
+  async inbox(unreadOnly = true, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<InboxItem[]> {
+    const r = await this.call<{ items: InboxItem[] }>(`/x/inbox${unreadOnly ? '?unread=1' : ''}`, {
+      signal: opts.signal, timeoutMs: opts.timeoutMs ?? INBOX_TIMEOUT_MS,
+    });
+    if (!Array.isArray(r.items)) throw new RelayError('unreachable', this.relay, 'something other than a relay answered');
+    return r.items;
   }
 
   /** Marks a message seen. ok is true only for the call that marked it: it was not seen before. */
@@ -107,24 +154,35 @@ export class InboxClient {
   /**
    * Waits for mail without reading it: true as soon as this mailbox has an unread message, false after `ms`.
    * It holds the live stream open, so the relay shows the mailbox as listening while it waits.
+   * A relay that refuses the mailbox ends the wait at once, with its RelayError: waiting longer cannot help.
+   * One that cannot be reached ends it after `giveUpAfter` failures in a row, or never when that is left out.
    */
-  async waitForMail(ms: number): Promise<boolean> {
+  async waitForMail(ms: number, opts: Watch & { giveUpAfter?: number } = {}): Promise<boolean> {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), ms);
     let found = false;
+    let failed: RelayError | undefined;
     try {
-      await this.follow(() => { found = true; ac.abort(); }, ac.signal);
+      await this.follow(() => { found = true; ac.abort(); }, ac.signal, {
+        onUp: opts.onUp,
+        onDown: async (err, tries) => {
+          if (err.kind === 'refused' || tries >= (opts.giveUpAfter ?? Infinity)) { failed = err; ac.abort(); return; }
+          await opts.onDown?.(err, tries);
+        },
+      });
     } finally {
       clearTimeout(timer);
     }
+    if (failed) throw failed;
     return found;
   }
 
   /**
    * Follows the live inbox stream (SSE) and calls onItem for every new message.
    * Reconnects with backoff, and on every (re)connect also replays unread items so nothing is missed.
+   * It never gives up on its own. `watch` hears when the relay stops answering and when it is back.
    */
-  async follow(onItem: (item: InboxItem) => void | Promise<void>, signal?: AbortSignal): Promise<void> {
+  async follow(onItem: (item: InboxItem) => void | Promise<void>, signal?: AbortSignal, watch: Watch = {}): Promise<void> {
     const seen = new Set<string>();
     const emit = async (item: InboxItem) => {
       if (seen.has(item.taskId)) return;
@@ -132,15 +190,15 @@ export class InboxClient {
       await onItem(item);
     };
     let backoff = 1000;
+    let tries = 0;
+    let kind: RelayError['kind'] | undefined;
     while (!signal?.aborted) {
       try {
-        for (const item of await this.inbox(true)) await emit(item);
-        const res = await fetch(`${this.relay}/x/inbox/stream`, {
-          headers: { Authorization: `Bearer ${this.token}` },
-          signal,
-        });
-        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+        for (const item of await this.inbox(true, { signal })) await emit(item);
+        const res = await this.reach('/x/inbox/stream', { signal });
+        if (!res.ok || !res.body) throw this.bad(res, await res.json().catch(() => undefined));
         backoff = 1000;
+        if (tries) { tries = 0; kind = undefined; watch.onUp?.(); }
         const decoder = new TextDecoder();
         let buf = '';
         for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -159,6 +217,13 @@ export class InboxClient {
         }
       } catch (err) {
         if (signal?.aborted) return;
+        // Anything else is a stream that was cut, or an item that could not be handed on: the next try tells.
+        if (err instanceof RelayError) {
+          tries = err.kind === kind ? tries + 1 : 1;
+          kind = err.kind;
+          try { await watch.onDown?.(err, tries); } catch { /* not worth losing the inbox over */ }
+          if (signal?.aborted) return;
+        }
       }
       // Cut short when the caller stops following, so a wait with a time limit ends on time.
       await new Promise<void>((r) => {

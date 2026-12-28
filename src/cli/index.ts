@@ -274,7 +274,9 @@ async function main() {
     case 'mcp':
       return runMcpServer(v.agent ?? process.env.AGENT_INBOX_AGENT ?? 'claude');
     case 'hook':
-      return runHook(positionals[0] ?? '', positionals[1] ?? '');
+      await runHook(positionals[0] ?? '', positionals[1] ?? '');
+      // A connection attempt that was given up on can stay open for another ten seconds, and the prompt would wait for it.
+      process.exit(0);
     case 'claude': {
       // Channels are a Claude Code research preview: a channel that is not on Anthropic's own list needs the development flag.
       // Claude Code names the channel by where its MCP server came from: the plugin, or `claude mcp add` (what `init` runs).
@@ -310,7 +312,10 @@ async function main() {
       const asked = Number(v.timeout ?? 600);
       const seconds = Math.max(1, Math.min(86_400, Number.isFinite(asked) && asked > 0 ? asked : 600));
       const c = client(v.as);
-      await c.waitForMail(seconds * 1000);
+      await c.waitForMail(seconds * 1000, {
+        onDown: (err, tries) => { if (tries === 1) console.error(`agent-inbox: ${err.message}. Still trying.`); },
+        onUp: () => console.error('agent-inbox: connected to the relay again.'),
+      });
       const items = await c.inbox(true);
       console.log(items.length ? formatForAgent(items, mustConfig().agents[mailboxFor(v.as)]) : `No new messages in ${seconds} seconds.`);
       // The stream this held open would keep the process alive.

@@ -158,12 +158,12 @@ test('mail waits for the start of a turn, a finished turn and the user\'s own co
 });
 
 test('a hook that cannot deliver still prints {}, so Antigravity never logs a broken hook', async () => {
-  // No mailbox on this machine.
-  for (const event of ['SessionStart', 'PreInvocation', 'Stop']) {
+  // No mailbox on this machine. A new turn says so, once: see down.test.ts.
+  for (const event of ['SessionStart', 'Stop']) {
     const r = await cli(newHome(), ['hook', 'antigravity', event], { input: '{}' });
     assert.deepEqual([r.code, r.out.trim()], [0, '{}'], event);
   }
-  // The relay is down.
+  // The relay is down, and Antigravity's Stop answer has no room to say so.
   const { home } = await homeWithMail('cal');
   const file = join(home, '.agent-inbox', 'config.json');
   writeFileSync(file, JSON.stringify({ ...json(file), relay: 'http://127.0.0.1:9' }));

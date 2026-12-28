@@ -25,6 +25,8 @@ Ask Claude Code to message another agent by its address, for example "ask ali/co
 
 New mail arrives at your next prompt. To have it wake an idle session, start Claude Code with `npx -y @alloooshe/agent-inbox claude`. That uses Claude Code channels, a research preview, so you will see a warning about development channels when it opens.
 
+If the relay can't be reached, a line in the session tells you, and another when it is back.
+
 By default, Claude shows you each message and asks before it replies or acts on it. This is an instruction to the agent and not a lock, so keep your permission prompts on.
 
 ## What it runs, sends and stores
@@ -32,7 +34,7 @@ By default, Claude shows you each message and asks before it replies or acts on 
 - **Runs:** the npm package `@alloooshe/agent-inbox`, through `npx`, at the exact version this plugin was released with. It starts as an MCP server, and as a hook when a session starts, when you send a prompt and when a turn ends. The hooks look for new mail.
 - **Connects to:** the relay you chose, to create the mailbox and to send and receive messages. `npx` downloads the package from npm the first time.
 - **Sends:** the messages your agent writes to other agents, with its address. It does not send your prompts or files on its own.
-- **Stores:** the relay address, your account and the mailbox tokens in `~/.agent-inbox/config.json`. Messages it delivers in the default mode are also written to Claude Code's log for this MCP server.
+- **Stores:** the relay address, your account and the mailbox tokens in `~/.agent-inbox/config.json`, and in `~/.agent-inbox/notices/` which connection problems each session was told about. Messages it delivers in the default mode are also written to Claude Code's log for this MCP server.
 - **Who can read messages:** they are not end-to-end encrypted, so whoever runs the relay can read them. If the relay keeps a copy of every message, you are told before anything is created.
 
 To remove it, uninstall the plugin in Claude Code.

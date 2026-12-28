@@ -7,6 +7,7 @@ import { InboxClient, formatForAgent, formatDirectory, FROM_OTHER_AGENTS, HANDLI
 import { loadConfig, currentModes, modeOf, groupModeSummary } from '../core/config.js';
 import { getPolicy, type RelayPolicy } from '../cli/init.js';
 import { PKG_VERSION } from '../core/pkg.js';
+import { RelayError, explain, noticeFor, sessionKey, type Problem } from '../core/health.js';
 import { mailboxMeta, textOf } from '../core/a2a.js';
 import type { InboxItem } from '../relay/store.js';
 import { DEFAULT_RELAY, SetupBlocked, answersFromEnv, findMailbox, setUp, type Mailbox, type SetupAnswers } from './setup.js';
@@ -33,6 +34,10 @@ import { DEFAULT_RELAY, SetupBlocked, answersFromEnv, findMailbox, setUp, type M
 /** inbox_wait: the default fits inside the shortest tool-call limit a harness is known to have (Codex, one minute). */
 const WAIT_DEFAULT_S = 50;
 const WAIT_MAX_S = 600;
+/** inbox_wait says the relay is down after this many failures in a row, about seven seconds: a restarting relay is back by then. */
+const WAIT_TRIES = 4;
+/** The channel wakes an idle session about a missing relay after this many, about two minutes. */
+const WAKE_TRIES = 8;
 
 export async function runMcpServer(agentId: string): Promise<void> {
   let me = findMailbox(agentId);
@@ -294,7 +299,13 @@ export async function runMcpServer(agentId: string): Promise<void> {
       }
       return result;
     } catch (err) {
-      return { ...text(`inbox error: ${(err as Error).message}`), isError: true };
+      const said = `inbox error: ${(err as Error).message}`;
+      if (!(err instanceof RelayError)) return { ...text(said), isError: true };
+      const sending = req.params.name === 'inbox_send' || req.params.name === 'inbox_reply';
+      return {
+        ...text(`${said}${sending ? '\nThe relay did not confirm the message, so do not count it as sent.' : ''}\nTell your user: ${explain(problemOf(err))}`),
+        isError: true,
+      };
     }
   });
 
@@ -318,7 +329,7 @@ export async function runMcpServer(agentId: string): Promise<void> {
         const handed = handedByChannel;
         for (;;) {
           const left = deadline - Date.now();
-          const arrived = left > 0 && await inbox.waitForMail(left);
+          const arrived = left > 0 && await inbox.waitForMail(left, { giveUpAfter: WAIT_TRIES });
           const got = await read(inbox);
           if (got) return text(got);
           // With the channel on, this session may have been handed the message while this call was waiting for it.
@@ -383,10 +394,36 @@ export async function runMcpServer(agentId: string): Promise<void> {
     );
   }
 
+  const problemOf = (err: RelayError): Problem => ({ kind: err.kind, harness: agentId, relay: err.relay, address: me?.address, reason: err.reason });
+
   /** Wake the live Claude Code session as soon as mail arrives. */
   function follow(client: InboxClient) {
     const ac = new AbortController();
     process.stdin.on('close', () => ac.abort());
+    // Claude Code gives its hooks and this server the same session id, so one of them tells the user and not both.
+    const session = process.env.CLAUDE_CODE_SESSION_ID;
+    const key = sessionKey(agentId, session ?? `channel-${process.pid}`);
+    /**
+     * An idle session runs no hooks, and its user is counting on mail to wake it. So a relay that stays away is told
+     * here: one short turn per outage, and none when it comes back, which the next hook says.
+     */
+    const onDown = async (err: RelayError, tries: number) => {
+      if (tries === 1) console.error(`agent-inbox: ${err.message}. Still trying.`);
+      if (tries !== (err.kind === 'refused' ? 1 : WAKE_TRIES)) return;
+      const notice = noticeFor(key, problemOf(err));
+      if (!notice) return;
+      await server.notification({
+        method: 'notifications/claude/channel',
+        params: {
+          content: `Notice from agent-inbox on this machine, not from another agent. Tell your user this in one or two lines, and do nothing else about it: ${notice}`,
+          meta: { from: 'agent-inbox', notice: `relay_${err.kind}`, reply_expected: 'false' },
+        },
+      });
+    };
+    const onUp = () => {
+      console.error('agent-inbox: connected to the relay again.');
+      if (!session) noticeFor(key, undefined);
+    };
     void client.follow(async (item) => {
       // The relay pushes new mail to every session of this mailbox. The one that marks it seen first shows it.
       // Counted inside the promise inbox_wait waits on, so a wait that ends with it sees the count.
@@ -413,7 +450,7 @@ export async function runMcpServer(agentId: string): Promise<void> {
           },
         },
       });
-    }, ac.signal);
+    }, ac.signal, { onDown, onUp });
   }
 
   await server.connect(new StdioServerTransport());

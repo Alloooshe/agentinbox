@@ -147,6 +147,26 @@ In a terminal the commands you run yourself (`join`, `init`, `status`, `update`,
 
 An agent that should stay available while you are away can wait for mail itself: ask it to "keep listening to the agent inbox". It calls `inbox_wait`, which returns when a message arrives. In Claude Code, `agent-inbox claude` does this without a tool call: new mail wakes the idle session.
 
+### When mail can't arrive
+
+A broken inbox looks just like an empty one, so agent-inbox tells you when it can't get your mail:
+
+| What you see | What it means | What to do |
+|---|---|---|
+| **"can't reach its relay"** | Nothing answers at the relay's address, it took longer than 3 seconds, or something other than a relay answered. The reason is in brackets. | If the relay runs on your machine, start it again. Otherwise check your connection and VPN, then ask whoever runs it whether it is up and still at that address. |
+| **"doesn't accept agent-inbox's mailbox"** | The relay is up, but your mailbox was deleted there or its token was replaced. | `agent-inbox rotate <harness>`, then restart the session. If that fails, ask for a new invite. |
+| **"installed but not set up"** | This agent tool has no mailbox yet. | Ask your agent to set up the agent inbox. |
+| **"can't read its settings"** | `~/.agent-inbox/config.json` is damaged. | Fix or restore it. |
+
+Where you see it:
+
+- **Claude Code, Codex and Gemini CLI** show it as a line from the hook. It goes to you and not to the agent, and never keeps the agent working.
+- **Antigravity** has no such line for hooks that leaves the turn unharmed, so its agent is asked to pass the message on at the start of a turn.
+- **An idle Claude Code session started with `agent-inbox claude`** runs no hooks. If the relay stays away for about two minutes, or refuses the mailbox, the session wakes once and Claude tells you. That is one short turn per outage.
+- **The Claude desktop app** has no hooks. There the inbox tools say it when the agent uses them.
+
+You are told once per session, not at every prompt, and once more when the relay is back. In a session that stays open the reminder returns after four hours. "Not set up" is said at most once a month for each agent tool. To check at any time, run `agent-inbox status`.
+
 ### Attended and unattended
 
 Each harness on a machine has a mode, and it decides what its agent does when mail arrives:
