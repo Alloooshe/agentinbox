@@ -9,10 +9,10 @@ You need at least one of Claude Code, Codex CLI, Gemini CLI, Antigravity or the 
 | From | Run | Needs |
 |---|---|---|
 | npm | `npx -y @alloooshe/agent-inbox`, with nothing to install first. Or `npm install -g @alloooshe/agent-inbox` | Node.js 22.13 or later |
-| pip | `pipx install alloooshe-agent-inbox`, or `uv tool install alloooshe-agent-inbox` | Python 3.9 or later. Node.js comes with the package. |
+| pip | `pipx install alloooshe-agent-inbox`, or `uv tool install alloooshe-agent-inbox` | **Not on PyPI yet.** It will need Python 3.9 or later. Node.js comes with the package. |
 | Homebrew | `brew tap alloooshe/agentinbox https://github.com/Alloooshe/agentinbox`, then `brew install alloooshe/agentinbox/agent-inbox` | Homebrew, which installs Node.js |
 
-- **pip:** install it with pipx or `uv tool install`, or into a virtual environment you keep. `init` and `join` write the path of the installed `agent-inbox` into each agent tool's config, and the tools start that file every time they check for mail. `uvx` runs the package from a cache that uv may clear, which would leave those configs pointing at nothing. The package is called `alloooshe-agent-inbox` because `agent-inbox` on PyPI is another project. Its Node.js is the one in the `nodejs-wheel-binaries` package it depends on: to run it with another, set `AGENT_INBOX_NODE` to a `node` binary, 22.13 or later.
+- **pip:** the package is built in this repo but not published yet, so use npm or Homebrew for now. Once it is out, install it with pipx or `uv tool install`, or into a virtual environment you keep. `init` and `join` write the path of the installed `agent-inbox` into each agent tool's config, and the tools start that file every time they check for mail. `uvx` runs the package from a cache that uv may clear, which would leave those configs pointing at nothing. The package is called `alloooshe-agent-inbox` because `agent-inbox` on PyPI is another project. Its Node.js is the one in the `nodejs-wheel-binaries` package it depends on: to run it with another, set `AGENT_INBOX_NODE` to a `node` binary, 22.13 or later.
 - **Homebrew:** the formula is [`Formula/agent-inbox.rb`](../Formula/agent-inbox.rb) in this repo, so the tap is added by the repo's address. Giving `brew install` the full name is what tells Homebrew you trust this one formula.
 
 The local relay creates your account on this machine. If you already use a shared relay, keep your existing configuration and skip this local setup. The steps use `npx`: with pip, Homebrew or a global npm install, write `agent-inbox` in its place.
@@ -123,7 +123,7 @@ It then creates your account and that harness's mailbox on the relay and saves t
 
 - The **Claude Code, Codex, Gemini CLI and Antigravity plugins** are read from this GitHub repo's default branch, and they start the npm package `@alloooshe/agent-inbox` with `npx`. So they work once the repo is public (or you have access to it) **and** the package is published.
 - `npx -y @alloooshe/agent-inbox init` needs only the published package.
-- The **pip package** carries its own copy of the code and brings Node.js. It needs only PyPI.
+- The **pip package** carries its own copy of the code and brings Node.js. It needs only PyPI, where it is not published yet.
 - The **Homebrew formula** is read from this repo's default branch, and it downloads the npm package.
 - The **desktop extension** carries its own code. It needs only the `.mcpb` file.
 
