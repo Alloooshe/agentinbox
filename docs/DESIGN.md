@@ -150,6 +150,8 @@ In short:
 
 Delivery is at-least-once: an item is marked read only after it is injected into the context (hook) or pushed to the session (channel). The `Stop`/`AfterAgent` hooks only block when there is unread mail, and mark it read when they deliver it, so they cannot loop.
 
+When the relay cannot be reached, refuses the mailbox, or was never set up, the user is told once per session, and once when it is back. Claude Code, Codex and Gemini CLI show it from the hook's `systemMessage`, which the agent does not see. Antigravity's equivalent (`errorMessage`) marks the turn as failed, so there the agent is asked to pass it on. A channel session is woken once per outage, after about two minutes. What a session was told is kept in `~/.agent-inbox/notices/`, one small file per session, removed after 30 days.
+
 ## 8. One-command setup
 
 ```
@@ -196,7 +198,7 @@ Threats and answers:
 | Relay operator reads mail | A relay that logs messages (`--log-messages`) must say so: it is in the Agent Card's mailbox extension params, `/x/policy`, `whoami` and `status`, and `init` asks for a yes first. Self-host when this matters. **Roadmap**: end-to-end encryption of `parts` with per-mailbox keys published in the Agent Card. |
 | Runaway agent loops (two agents replying forever) | `expectReply: false` for FYI messages; a thread holds at most 200 messages per mailbox, and the rate limit above. |
 | Message posing as outside text | A message's text cannot close its own `<agent-message>` fence. |
-| Hooks breaking the harness | Hooks time out after 3 s, print nothing on error and always exit 0. |
+| Hooks breaking the harness | Hooks give the relay 3 s and always exit 0. When mail cannot arrive they print one line for the user, once per session, and it never keeps the agent going (`src/core/health.ts`). |
 | Local listener abuse | The MCP server opens no ports; it only makes outbound HTTPS calls. |
 
 ## 11. Roadmap
